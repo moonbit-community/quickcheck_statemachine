@@ -1,6 +1,6 @@
 import {
   "moonbit-community/quickcheck_statemachine" @qsm,
-  "moonbitlang/async",
+  "moonbitlang/core/async",
   "moonbitlang/core/debug",
   "moonbitlang/core/quickcheck/splitmix",
 }
