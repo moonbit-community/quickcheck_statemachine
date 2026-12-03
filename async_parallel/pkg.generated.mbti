@@ -17,12 +17,13 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
 pub(all) enum AsyncRunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
   ReplayFailed(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym]?, failure~ : @quickcheck_statemachine.RunFailure[MSym, MCon, CSym, CCon, RSym, RCon])
-  LinearizationFailed(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], logic~ : @quickcheck_statemachine.Logic, shrinks~ : Int, shrink_rounds~ : Int)
-  LinearizationBudgetExceeded(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], operation_count~ : Int, max_operations~ : Int, shrinks~ : Int, shrink_rounds~ : Int)
-  BranchEnvironmentMergeFailed(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], error~ : @quickcheck_statemachine.EnvError, logic~ : @quickcheck_statemachine.Logic, shrinks~ : Int, shrink_rounds~ : Int)
-} derive(Eq, @debug.Debug)
+  LinearizationFailed(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], logic~ : @quickcheck_statemachine.Logic, shrinks~ : Int32, shrink_rounds~ : Int32)
+  LinearizationBudgetExceeded(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], operation_count~ : Int32, max_operations~ : Int32, shrinks~ : Int32, shrink_rounds~ : Int32)
+  BranchEnvironmentMergeFailed(parallel_commands~ : @quickcheck_statemachine.ParallelCommands[CSym, RSym], commands~ : @quickcheck_statemachine.Commands[CSym, RSym], history~ : @quickcheck_statemachine.History[CCon, RCon], error~ : @quickcheck_statemachine.EnvError, logic~ : @quickcheck_statemachine.Logic, shrinks~ : Int32, shrink_rounds~ : Int32)
+}
 pub fn[MSym : Eq, MCon : Eq, CSym : Eq, CCon : Eq, RSym : Eq, RCon : Eq] AsyncRunFailure::equal(Self[MSym, MCon, CSym, CCon, RSym, RCon], Self[MSym, MCon, CSym, CCon, RSym, RCon]) -> Bool
 pub fn[MSym : Eq, MCon : Eq, CSym : Eq, CCon : Eq, RSym : Eq, RCon : Eq] AsyncRunFailure::not_equal(Self[MSym, MCon, CSym, CCon, RSym, RCon], Self[MSym, MCon, CSym, CCon, RSym, RCon]) -> Bool
 pub fn[MSym : @debug.Debug, MCon : @debug.Debug, CSym : @debug.Debug, CCon : @debug.Debug, RSym : @debug.Debug, RCon : @debug.Debug] AsyncRunFailure::to_repr(Self[MSym, MCon, CSym, CCon, RSym, RCon]) -> @debug.Repr
@@ -31,7 +32,7 @@ pub struct AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   init_symbolic_model : () -> MSym
   init_concrete_model : () -> MCon
   init_system : async () -> S
-  generator : (MSym, Int, @splitmix.RandomState) -> CSym?
+  generator : (MSym, Int32, @splitmix.RandomState) -> CSym?
   mock : (MSym, CSym, @quickcheck_statemachine.GenSym) -> (RSym, @quickcheck_statemachine.GenSym)
   response_vars : (RSym) -> Array[@quickcheck_statemachine.Var]
   transition_symbolic : (MSym, CSym, RSym) -> MSym
@@ -49,9 +50,8 @@ pub struct AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   label : (MCon, CCon, RCon) -> Array[String]
 }
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::from_sync(@quickcheck_statemachine.StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S]) -> Self[MSym, MCon, CSym, CCon, RSym, RCon, V, S]
-pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::new(init_symbolic_model~ : () -> MSym, init_concrete_model~ : () -> MCon, init_system~ : async () -> S, generator~ : (MSym, Int, @splitmix.RandomState) -> CSym?, mock~ : (MSym, CSym, @quickcheck_statemachine.GenSym) -> (RSym, @quickcheck_statemachine.GenSym), transition_symbolic~ : (MSym, CSym, RSym) -> MSym, transition_concrete~ : (MCon, CCon, RCon) -> MCon, reify_command~ : (CSym, @quickcheck_statemachine.Environment[V]) -> Result[CCon, @quickcheck_statemachine.EnvError], run_command~ : async (CCon, S) -> RCon, bind_response~ : (RSym, RCon, @quickcheck_statemachine.Environment[V]) -> Result[@quickcheck_statemachine.Environment[V], @quickcheck_statemachine.BindError], postcondition? : (MCon, CCon, RCon) -> @quickcheck_statemachine.Logic, precondition? : (MSym, CSym) -> @quickcheck_statemachine.Logic, invariant? : (MCon) -> @quickcheck_statemachine.Logic, response_vars? : (RSym) -> Array[@quickcheck_statemachine.Var], shrinker? : (MSym, CSym) -> Array[CSym], remap_command? : (CSym, Map[@quickcheck_statemachine.Var, @quickcheck_statemachine.Var]) -> CSym?, cleanup? : async (MCon, S) -> Unit, command_name? : (CSym) -> String, label? : (MCon, CCon, RCon) -> Array[String]) -> Self[MSym, MCon, CSym, CCon, RSym, RCon, V, S]
+pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::new(init_symbolic_model~ : () -> MSym, init_concrete_model~ : () -> MCon, init_system~ : async () -> S, generator~ : (MSym, Int32, @splitmix.RandomState) -> CSym?, mock~ : (MSym, CSym, @quickcheck_statemachine.GenSym) -> (RSym, @quickcheck_statemachine.GenSym), transition_symbolic~ : (MSym, CSym, RSym) -> MSym, transition_concrete~ : (MCon, CCon, RCon) -> MCon, reify_command~ : (CSym, @quickcheck_statemachine.Environment[V]) -> Result[CCon, @quickcheck_statemachine.EnvError], run_command~ : async (CCon, S) -> RCon, bind_response~ : (RSym, RCon, @quickcheck_statemachine.Environment[V]) -> Result[@quickcheck_statemachine.Environment[V], @quickcheck_statemachine.BindError], postcondition? : (MCon, CCon, RCon) -> @quickcheck_statemachine.Logic, precondition? : (MSym, CSym) -> @quickcheck_statemachine.Logic, invariant? : (MCon) -> @quickcheck_statemachine.Logic, response_vars? : (RSym) -> Array[@quickcheck_statemachine.Var], shrinker? : (MSym, CSym) -> Array[CSym], remap_command? : (CSym, Map[@quickcheck_statemachine.Var, @quickcheck_statemachine.Var]) -> CSym?, cleanup? : async (MCon, S) -> Unit, command_name? : (CSym) -> String, label? : (MCon, CCon, RCon) -> Array[String]) -> Self[MSym, MCon, CSym, CCon, RSym, RCon, V, S]
 
 // Type aliases
 
 // Traits
-

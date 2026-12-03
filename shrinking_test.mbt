@@ -4,28 +4,32 @@
 // mirrors the file-handle dependency from the blogs without file-system noise,
 // making the property focused on whether the shrinker rejects candidates with
 // dangling symbolic references.
+#derive(Eq, Debug)
 enum ShrinkCommand {
   ShrinkNew
   ShrinkUse(@quickcheck_statemachine.Ref[Int32])
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum ShrinkConcreteCommand {
   ShrinkConcreteNew
   ShrinkConcreteUse(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum ShrinkResponse {
   ShrinkNewed(@quickcheck_statemachine.Var)
   ShrinkUsed
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum ShrinkConcreteResponse {
   ShrinkConcreteNewed(Int32)
   ShrinkConcreteUsed
-} derive(Eq, Debug)
+}
 
 ///|
 fn shrink_ref_known(

@@ -5,58 +5,66 @@
 // `QueueState` is the pure fake used as the specification. It stores each queue
 // as a normal FIFO array plus a fixed capacity; `QueueSystem` is the mutable
 // circular-buffer implementation.
+#derive(Eq, Debug)
 struct QueueId {
   id : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct QueueModel {
   reference : @quickcheck_statemachine.Ref[QueueId]
   elems : Array[Int32]
   capacity : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct QueueState {
   queues : Array[QueueModel]
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum QueueCommand {
   QueueNew(Int32)
   QueuePut(@quickcheck_statemachine.Ref[QueueId], Int32)
   QueueGet(@quickcheck_statemachine.Ref[QueueId])
   QueueSize(@quickcheck_statemachine.Ref[QueueId])
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum QueueResponse {
   QueueNewed(@quickcheck_statemachine.Ref[QueueId])
   QueuePutDone
   QueueGot(Int32)
   QueueSized(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum QueueBug {
   QueueNoBug
   QueueCapacityBug
   QueueRawSizeBug
   QueueAbsSizeBug
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct CircularQueue {
   slots : Array[Int32]
   mut input : Int32
   mut output : Int32
   bug : QueueBug
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct QueueSystem {
   queues : Array[CircularQueue]
-} derive(Eq, Debug)
+}
 
 ///|
 fn int_abs(value : Int32) -> Int32 {
@@ -656,7 +664,7 @@ test "queue full command is rejected by precondition" {
   )
   guard result
     is Err(
-      GenerationFailed(failure=Deadlock(step_index~, model~, commands~, ..), ..)
+      GenerationFailed(failure=Deadlock(step_index~, model~, commands~, ..), ..),
     ) else {
     fail("expected queue full generation failure")
   }

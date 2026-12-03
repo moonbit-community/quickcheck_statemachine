@@ -4,6 +4,7 @@
 /// Reports keep both the symbolic command program and the concrete history. The
 /// symbolic program is what should be saved or shrunk; the history is what the
 /// system actually did while replaying that program.
+#derive(Eq, Debug)
 pub(all) struct RunReport[CSym, RSym, CCon, RCon] {
   // Seed used for the first generated case.
   seed : UInt64
@@ -23,7 +24,7 @@ pub(all) struct RunReport[CSym, RSym, CCon, RCon] {
   shrinks : Int32
   // Number of shrink rounds used before this report was produced.
   shrink_rounds : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend RunReport with Eq::{not_equal, equal}
@@ -37,6 +38,7 @@ pub extend RunReport with Debug::{to_repr}
 /// Each failure stores the symbolic program and concrete history whenever they
 /// are available, so a user can inspect the minimized counterexample in the same
 /// style as QSM's sequential property output.
+#derive(Eq, Debug)
 pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
   // The run configuration is invalid before any command is generated.
   InvalidConfig(String)
@@ -44,14 +46,14 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
   GenerationFailed(
     failure~ : GenerationFailure[MSym, CSym, RSym],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // The mutable system under test could not be initialized.
   InitFailed(
     commands~ : Commands[CSym, RSym],
     message~ : String,
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // A symbolic command mentioned a variable missing from the execution
   // environment.
@@ -62,7 +64,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     commands~ : Commands[CSym, RSym],
     history~ : History[CCon, RCon],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // `run_command` raised while executing the concrete command.
   ExecutionFailed(
@@ -74,7 +76,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     history~ : History[CCon, RCon],
     message~ : String,
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // The concrete response could not be matched with the symbolic response that
   // predicted fresh variables.
@@ -86,7 +88,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     commands~ : Commands[CSym, RSym],
     history~ : History[CCon, RCon],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // The model rejected the concrete response for this command.
   PostconditionFailed(
@@ -100,7 +102,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     commands~ : Commands[CSym, RSym],
     history~ : History[CCon, RCon],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // The model-wide invariant failed after a successful command transition.
   InvariantBroken(
@@ -110,7 +112,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     commands~ : Commands[CSym, RSym],
     history~ : History[CCon, RCon],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // Cleanup raised after replay. The command history is still preserved.
   CleanupFailed(
@@ -118,7 +120,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     history~ : History[CCon, RCon],
     message~ : String,
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
   // Execution succeeded, but required labels or command names were not covered.
   CoverageFailed(
@@ -127,9 +129,9 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     missing_labels~ : Array[String],
     missing_command_names~ : Array[String],
     shrinks~ : Int32,
-    shrink_rounds~ : Int32
+    shrink_rounds~ : Int32,
   )
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend RunFailure with Eq::{not_equal, equal}

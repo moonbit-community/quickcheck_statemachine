@@ -5,12 +5,13 @@
 /// and the model after the transition. The `StateMachine.label` callback used by
 /// replay is lighter weight: it receives the concrete model before the command,
 /// the concrete command, and the concrete response.
+#derive(Eq, Debug)
 pub(all) struct Event[Model, Command, Response] {
   before_model : Model
   command : Command
   response : Response
   after_model : Model
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Event with Eq::{not_equal, equal}

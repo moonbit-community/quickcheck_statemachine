@@ -4,9 +4,10 @@
 /// Sequential runs use the step index as the pid. Parallel checking can assign
 /// different ids to operations that overlap in time and then search for a valid
 /// linearization of those operations.
+#derive(Eq, Hash, Debug)
 pub(all) struct Pid {
   id : Int32
-} derive(Eq, Hash, Debug)
+}
 
 ///|
 pub extend Pid with Eq::{not_equal, equal}
@@ -23,11 +24,12 @@ pub extend Pid with Debug::{to_repr}
 /// A complete operation normally appears as an `Invocation` followed later by a
 /// `Response`. If the system under test raises, the matching terminal event is
 /// an `Exception` instead.
+#derive(Eq, Debug)
 pub(all) enum HistoryEvent[C, R] {
   Invocation(pid~ : Pid, command~ : C)
   Response(pid~ : Pid, response~ : R)
   Exception(pid~ : Pid, message~ : String)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend HistoryEvent with Eq::{not_equal, equal}
@@ -42,9 +44,10 @@ pub extend HistoryEvent with Debug::{to_repr}
 /// testing literature: it records observable calls rather than only final
 /// results, which is the information needed for counterexamples and future
 /// linearizability checks.
+#derive(Eq, Debug)
 pub(all) struct History[C, R] {
   events : Array[HistoryEvent[C, R]]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend History with Eq::{not_equal, equal}
@@ -73,12 +76,13 @@ pub fn[C, R] History::push(
 /// Invocation paired with its eventual response or exception.
 ///
 /// This derived view is easier to inspect and format than the raw event stream.
+#derive(Eq, Debug)
 pub(all) struct Operation[C, R] {
   pid : Pid
   command : C
   response : R?
   exception : String?
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Operation with Eq::{not_equal, equal}

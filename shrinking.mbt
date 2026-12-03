@@ -1,9 +1,10 @@
 ///|
 /// Number of successful shrink steps and rounds used to minimize a failure.
+#derive(Eq, Debug)
 pub(all) struct ShrinkStats {
   shrinks : Int32
   rounds : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend ShrinkStats with Eq::{not_equal, equal}

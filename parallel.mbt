@@ -6,11 +6,12 @@
 /// linearizes them deterministically; the shape is kept explicit so a future
 /// implementation can replace that with real concurrent execution and
 /// linearizability search.
+#derive(Eq, Debug)
 pub(all) struct ParallelCommands[CSym, RSym] {
   prefix : Commands[CSym, RSym]
   left : Commands[CSym, RSym]
   right : Commands[CSym, RSym]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend ParallelCommands with Eq::{not_equal, equal}
@@ -23,10 +24,11 @@ pub extend ParallelCommands with Debug::{to_repr}
 ///
 /// This mirrors the structure described by QSM: a sequential prefix followed by
 /// one or more groups of commands whose operations may overlap.
+#derive(Eq, Debug)
 pub(all) struct NParallelCommands[CSym, RSym] {
   prefix : Commands[CSym, RSym]
   suffixes : Array[Commands[CSym, RSym]]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend NParallelCommands with Eq::{not_equal, equal}

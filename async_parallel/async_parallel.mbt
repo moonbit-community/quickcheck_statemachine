@@ -541,19 +541,19 @@ priv enum BranchFailure[CSym, CCon, RSym, RCon] {
   BranchReifyFailed(
     local_index~ : Int32,
     symbolic_command~ : CSym,
-    error~ : @qsm.EnvError
+    error~ : @qsm.EnvError,
   )
   BranchExecutionFailed(
     local_index~ : Int32,
     command~ : CCon,
     symbolic_command~ : CSym,
-    message~ : String
+    message~ : String,
   )
   BranchBindFailed(
     local_index~ : Int32,
     symbolic_response~ : RSym,
     response~ : RCon,
-    error~ : @qsm.BindError
+    error~ : @qsm.BindError,
   )
 }
 
@@ -1079,7 +1079,7 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
                             }
                             Linearised(
                               model=final_model,
-                              labels=parallel_labels
+                              labels=parallel_labels,
                             ) => {
                               let cleanup_result = try
                                 (spec.cleanup)(final_model, system)
