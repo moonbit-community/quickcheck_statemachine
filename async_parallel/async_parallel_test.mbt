@@ -1,14 +1,16 @@
 ///|
+#derive(Eq, Debug)
 enum CounterCommand {
   CounterIncr
   CounterGet
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum CounterResponse {
   CounterUnit
   CounterValue(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
 struct CounterSystem {
@@ -283,7 +285,7 @@ async test "parallel budget failure happens before init_system" {
         operation_count~,
         max_operations~,
         ..
-      )
+      ),
     ) => {
       assert_eq(operation_count, 7)
       assert_eq(max_operations, 6)
@@ -295,14 +297,16 @@ async test "parallel budget failure happens before init_system" {
 }
 
 ///|
+#derive(Eq, Debug)
 enum DupCommand {
   DupMake
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum DupResponse {
   DupMade(@qsm.Var)
-} derive(Eq, Debug)
+}
 
 ///|
 fn dup_commands(variable : @qsm.Var) -> @qsm.Commands[DupCommand, DupResponse] {

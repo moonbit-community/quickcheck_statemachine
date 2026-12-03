@@ -5,11 +5,12 @@
 /// symbolic response used to advance the symbolic model before the real system
 /// has run. `vars` records which variables were introduced by that response so
 /// shrink validation can remap dependencies later.
+#derive(Eq, Debug)
 pub(all) struct Command[CSym, RSym] {
   command : CSym
   response : RSym
   vars : Array[Var]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Command with Eq::{not_equal, equal}
@@ -24,9 +25,10 @@ pub extend Command with Debug::{to_repr}
 /// and replayed. It intentionally stores symbolic responses, not concrete
 /// responses, because those are what make the program self-contained before
 /// execution.
+#derive(Eq, Debug)
 pub(all) struct Commands[CSym, RSym] {
   commands : Array[Command[CSym, RSym]]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Commands with Eq::{not_equal, equal}
@@ -73,6 +75,7 @@ pub fn[CSym, RSym] Commands::concat(
 ///|
 /// Configuration shared by generation, execution, coverage checks, and
 /// shrinking.
+#derive(Eq, Debug)
 pub(all) struct RunConfig {
   // Base seed. `check` derives case seeds by adding the case index.
   seed : UInt64
@@ -95,7 +98,7 @@ pub(all) struct RunConfig {
   required_labels : Array[String]
   // Command families that must appear in a successful run.
   required_command_names : Array[String]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend RunConfig with Eq::{not_equal, equal}
@@ -128,6 +131,7 @@ pub impl Default for RunConfig with fn default() {
 
 ///|
 /// Failures that can occur while generating a symbolic command program.
+#derive(Eq, Debug)
 pub(all) enum GenerationFailure[MSym, CSym, RSym] {
   // The `RunConfig` cannot be used, for example because a limit is negative.
   InvalidGenerationConfig(String)
@@ -138,9 +142,9 @@ pub(all) enum GenerationFailure[MSym, CSym, RSym] {
     step_index~ : Int32,
     model~ : MSym,
     commands~ : Commands[CSym, RSym],
-    last_precondition~ : Logic?
+    last_precondition~ : Logic?,
   )
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend GenerationFailure with Eq::{not_equal, equal}

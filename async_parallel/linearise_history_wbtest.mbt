@@ -1,8 +1,9 @@
 ///|
+#derive(Eq, Debug)
 enum LCommand {
   LIncr
   LGet
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend LCommand with Eq::{not_equal, equal}
@@ -11,10 +12,11 @@ pub extend LCommand with Eq::{not_equal, equal}
 pub extend LCommand with Debug::{to_repr}
 
 ///|
+#derive(Eq, Debug)
 enum LResponse {
   LUnit
   LValue(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend LResponse with Eq::{not_equal, equal}

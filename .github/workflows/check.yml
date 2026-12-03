@@ -65,6 +65,5 @@ jobs:
       
       - name: moon test
         run: |
-          moon test --target all --serial
-          moon test --target all --serial --release
-          
+          moon test --target all --no-parallelize
+          moon test --target all --no-parallelize --release

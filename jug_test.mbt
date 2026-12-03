@@ -6,12 +6,14 @@
 // and 3L jugs. Commands are the legal jug actions, and the interesting
 // "failure" is reaching a state where the big jug contains exactly 4L; the
 // failing command program is therefore the puzzle solution.
+#derive(Eq, Debug)
 struct JugModel {
   big_jug : Int32
   small_jug : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum JugCommand {
   JugFillBig
   JugFillSmall
@@ -19,13 +21,14 @@ enum JugCommand {
   JugEmptySmall
   JugSmallIntoBig
   JugBigIntoSmall
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum JugResponse {
   JugDone
   JugBigJugIs4
-} derive(Eq, Debug)
+}
 
 ///|
 fn jug_next(model : JugModel, command : JugCommand) -> JugModel {
@@ -183,7 +186,7 @@ test "die hard jug reports the 4 liter solution" {
         shrinks~,
         shrink_rounds~,
         ..
-      )
+      ),
     ) else {
     fail("expected jug solution to be reported as a postcondition failure")
   }

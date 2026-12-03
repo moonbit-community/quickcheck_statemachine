@@ -4,9 +4,10 @@
 /// Preconditions, postconditions, and invariants use `Logic` instead of plain
 /// `Bool` so that a failing command can report which model predicate failed,
 /// much like QSM's annotated counterexamples.
+#derive(Eq, Debug)
 pub(all) struct Counterexample {
   messages : Array[String]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Counterexample with Eq::{not_equal, equal}
@@ -16,10 +17,11 @@ pub extend Counterexample with Debug::{to_repr}
 
 ///|
 /// Result of evaluating a logical condition with diagnostics preserved.
+#derive(Eq, Debug)
 pub(all) enum LogicValue {
   Holds
   Fails(Counterexample)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend LogicValue with Eq::{not_equal, equal}
@@ -34,6 +36,7 @@ pub extend LogicValue with Debug::{to_repr}
 /// retains predicate names and annotations for counterexample formatting. Use it
 /// for preconditions, postconditions, invariants, and any helper predicate whose
 /// failure should remain visible after shrinking.
+#derive(Eq, Debug)
 pub(all) enum Logic {
   // Always true.
   Top
@@ -54,7 +57,7 @@ pub(all) enum Logic {
   Not(Logic)
   // Adds context around a child predicate without changing its truth value.
   Annotate(message~ : String, logic~ : Logic)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend Logic with Eq::{not_equal, equal}

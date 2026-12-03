@@ -30,16 +30,18 @@ whether that history has a valid sequential explanation.
 
 ```mbt check
 ///|
+#derive(Eq, Debug)
 enum DemoCommand {
   DemoIncr
   DemoGet
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum DemoResponse {
   DemoUnit
   DemoValue(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
 struct DemoSystem {

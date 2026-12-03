@@ -1,5 +1,6 @@
 ///|
 /// Errors raised while reifying symbolic commands into concrete commands.
+#derive(Eq, Debug)
 pub(all) enum EnvError {
   // A command mentioned a symbolic variable that was never produced by a prior
   // response, or was removed during shrinking.
@@ -7,7 +8,7 @@ pub(all) enum EnvError {
   // Two command streams attempted to bind the same symbolic variable while
   // merging environments.
   DuplicateVar(Var)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend EnvError with Eq::{not_equal, equal}
@@ -18,13 +19,14 @@ pub extend EnvError with Debug::{to_repr}
 ///|
 /// Errors raised while binding a real response back into the execution
 /// environment.
+#derive(Eq, Debug)
 pub(all) enum BindError {
   // User-defined binding failure, for example when response shapes do not match.
   BindMessage(String)
   // The symbolic response predicted a different number of freshly created
   // variables than the concrete response can provide.
   BindVarCountMismatch(expected~ : Int32, actual~ : Int32)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend BindError with Eq::{not_equal, equal}
@@ -38,9 +40,10 @@ pub extend BindError with Debug::{to_repr}
 /// During generation, commands only carry `Var`s. During replay, each concrete
 /// response can extend this environment; later commands call `reify_command` to
 /// look up the concrete values corresponding to those variables.
+#derive(Debug)
 pub(all) struct Environment[V] {
   bindings : Map[Var, V]
-} derive(Debug)
+}
 
 ///|
 pub extend Environment with Debug::{to_repr}

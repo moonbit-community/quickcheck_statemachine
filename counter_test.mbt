@@ -33,21 +33,24 @@ fn case_config(
 }
 
 ///|
+#derive(Eq, Debug)
 enum CounterCommand {
   CounterIncr
   CounterGet
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum CounterResponse {
   CounterIncrDone
   CounterGot(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct CounterSystem {
   mut value : Int32
-} derive(Eq, Debug)
+}
 
 ///|
 fn run_counter_command(
@@ -300,7 +303,7 @@ test "counter catches value 42 increment bug" {
         commands~,
         logic~,
         ..
-      )
+      ),
     ) else {
     fail("expected counter postcondition failure")
   }
@@ -335,7 +338,7 @@ test "counter random generation shrinks value 42 increment bug" {
         commands~,
         shrinks~,
         ..
-      )
+      ),
     ) else {
     fail("expected generated counter postcondition failure")
   }

@@ -1,7 +1,8 @@
 ///|
+#derive(Eq, Debug)
 enum GenCommand {
   GenIncr
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend GenCommand with Eq::{not_equal, equal}
@@ -10,9 +11,10 @@ pub extend GenCommand with Eq::{not_equal, equal}
 pub extend GenCommand with Debug::{to_repr}
 
 ///|
+#derive(Eq, Debug)
 enum GenResponse {
   GenUnit
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend GenResponse with Eq::{not_equal, equal}
@@ -79,11 +81,12 @@ test "async generation bounds parallel chunk" {
 }
 
 ///|
+#derive(Eq, Debug)
 enum DepCommand {
   DepPad
   DepMake
   DepUse(@qsm.Var)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend DepCommand with Eq::{not_equal, equal}
@@ -92,10 +95,11 @@ pub extend DepCommand with Eq::{not_equal, equal}
 pub extend DepCommand with Debug::{to_repr}
 
 ///|
+#derive(Eq, Debug)
 enum DepResponse {
   DepUnit
   DepMade(@qsm.Var)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend DepResponse with Eq::{not_equal, equal}
@@ -104,10 +108,11 @@ pub extend DepResponse with Eq::{not_equal, equal}
 pub extend DepResponse with Debug::{to_repr}
 
 ///|
+#derive(Eq, Debug)
 struct DepModel {
   step : Int32
   handles : Array[@qsm.Var]
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend DepModel with Eq::{not_equal, equal}
@@ -259,10 +264,11 @@ test "async generation excludes commands depending on same chunk fresh vars" {
 }
 
 ///|
+#derive(Eq, Debug)
 enum IsoCommand {
   IsoMake
   IsoUse(@qsm.Var)
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend IsoCommand with Eq::{not_equal, equal}
@@ -271,10 +277,11 @@ pub extend IsoCommand with Eq::{not_equal, equal}
 pub extend IsoCommand with Debug::{to_repr}
 
 ///|
+#derive(Eq, Debug)
 enum IsoResponse {
   IsoMade(@qsm.Var)
   IsoUnit
-} derive(Eq, Debug)
+}
 
 ///|
 pub extend IsoResponse with Eq::{not_equal, equal}

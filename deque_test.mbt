@@ -5,6 +5,7 @@
 // check mutation results plus the observation APIs that should always agree
 // with the logical sequence: to_array, iterators, front/back, indexed access,
 // views, length, emptiness, and capacity invariants.
+#derive(Eq, Debug)
 enum DequeCommand {
   DequeConstruct(Array[Int32], Int32)
   DequeFromIter(Array[Int32])
@@ -76,9 +77,10 @@ enum DequeCommand {
   DequeBlitToWrappedDst(Array[Int32], Int32, Int32, Int32)
   DequeBlitSelf(Int32, Int32, Int32)
   DequeChunks(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum DequeResult {
   DequeDone
   DequeOptional(Int32?)
@@ -88,15 +90,17 @@ enum DequeResult {
   DequeNestedItems(Array[Array[Int32]])
   DequeBool(Bool)
   DequeSearchResult(Result[Int32, Int32])
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct DequeModel {
   values : Array[Int32]
   capacity : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct DequeObservation {
   contents : Array[Int32]
   length : Int32
@@ -115,16 +119,18 @@ struct DequeObservation {
   at_contents : Array[Int32]
   view_contents : Array[Int32]
   capacity : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct DequeExpectedObservation {
   values : Array[Int32]
   capacity_min : Int32
   exact_capacity : Int32?
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct DequeResponse {
   result : DequeResult
   contents : Array[Int32]
@@ -145,12 +151,13 @@ struct DequeResponse {
   view_contents : Array[Int32]
   capacity : Int32
   derived : Array[DequeObservation]
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct DequeSystem {
   mut deque : @deque.Deque[Int32]
-} derive(Eq, Debug)
+}
 
 ///|
 fn deque_model(

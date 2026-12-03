@@ -8,95 +8,108 @@
 // can be generated before any real handle exists. The core property is that
 // each real response agrees with the pure file-system model after reifying
 // symbolic references through the execution environment.
+#derive(Eq, Debug)
 struct FsDir {
   parts : Array[String]
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsFile {
   dir : FsDir
   name : String
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsFileEntry {
   file : FsFile
   content : String
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsOpenEntry {
   handle : Int32
   file : FsFile
-} derive(Eq, Debug)
+}
 
 ///|
 // Concrete model:
 // This is the pure fake/reference implementation. `dirs` and `files` describe
 // durable file-system state, `handles` tracks currently open handles, and
 // `next_handle` predicts the next concrete handle returned by a successful open.
+#derive(Eq, Debug)
 struct FsModel {
   dirs : Array[FsDir]
   files : Array[FsFileEntry]
   handles : Array[FsOpenEntry]
   next_handle : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsSystem {
   dirs : Array[FsDir]
   files : Array[FsFileEntry]
   mut handles : Array[FsOpenEntry]
   mut next_handle : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsErr {
   FsAlreadyExists
   FsDoesNotExist
   FsHandleClosed
   FsBusy
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsCommand {
   FsMkDir(FsDir)
   FsOpen(FsFile)
   FsWrite(Int32, String)
   FsClose(Int32)
   FsRead(FsFile)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsSuccess {
   FsUnit
   FsHandle(FsFile, Int32)
   FsText(String)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsResponse {
   FsSucceeded(FsSuccess)
   FsFailed(FsErr)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsConcreteValue {
   FsFileValue(FsFile)
   FsHandleValue(Int32)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsSymFileEntry {
   file_ref : @quickcheck_statemachine.Var
   file : FsFile
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct FsSymOpenEntry {
   handle : @quickcheck_statemachine.Var
   file : FsFile
-} derive(Eq, Debug)
+}
 
 ///|
 // Symbolic model:
@@ -104,41 +117,46 @@ struct FsSymOpenEntry {
 // created, but not their concrete values. `handles` tracks currently open
 // symbolic handles, while `created_handles` deliberately keeps closed handles as
 // valid references so tests can exercise the `HandleClosed` error path.
+#derive(Eq, Debug)
 struct FsSymModel {
   dirs : Array[FsDir]
   files : Array[FsFileEntry]
   file_refs : Array[FsSymFileEntry]
   handles : Array[FsSymOpenEntry]
   created_handles : Array[@quickcheck_statemachine.Var]
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsFileExpr {
   FsFileVal(FsFile)
   FsFileRef(@quickcheck_statemachine.Ref[FsFile])
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsSymCommand {
   FsSymMkDir(FsDir)
   FsSymOpen(FsFile)
   FsSymWrite(@quickcheck_statemachine.Ref[Int32], String)
   FsSymClose(@quickcheck_statemachine.Ref[Int32])
   FsSymRead(FsFileExpr)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsSymSuccess {
   FsSymUnit
   FsSymHandle(@quickcheck_statemachine.Var, @quickcheck_statemachine.Var)
   FsSymText(String)
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum FsSymResponse {
   FsSymSucceeded(FsSymSuccess)
   FsSymFailed(FsErr)
-} derive(Eq, Debug)
+}
 
 ///|
 fn fs_dir(parts : Array[String]) -> FsDir {
@@ -1182,7 +1200,7 @@ test "qsm precondition rejects handles that were never created" {
   )
   guard result
     is Err(
-      GenerationFailed(failure=Deadlock(step_index~, model~, commands~, ..), ..)
+      GenerationFailed(failure=Deadlock(step_index~, model~, commands~, ..), ..),
     ) else {
     fail("expected unknown handle to exhaust generation attempts")
   }
@@ -1334,7 +1352,7 @@ test "qsm filesystem catches missing busy read check" {
         history~,
         logic~,
         ..
-      )
+      ),
     ) else {
     fail("expected busy read mismatch")
   }

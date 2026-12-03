@@ -27,25 +27,28 @@ references when the program is executed.
 
 ```mbt check
 ///|
+#derive(Eq, Debug)
 struct RefId {
   id : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum Command {
   Create
   Read(@quickcheck_statemachine.Ref[RefId])
   Write(@quickcheck_statemachine.Ref[RefId], Int32)
   Increment(@quickcheck_statemachine.Ref[RefId])
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 enum Response {
   Created(@quickcheck_statemachine.Ref[RefId])
   ReadValue(Int32)
   Written
   Incremented
-} derive(Eq, Debug)
+}
 ```
 
 `Create` returns a reference. Its response may introduce a new symbolic
@@ -59,22 +62,25 @@ there only to demonstrate that the property can find a bad implementation.
 
 ```mbt check
 ///|
+#derive(Eq, Debug)
 enum Bug {
   NoBug
   LogicBug
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct SystemEntry {
   id : Int32
   value : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct ReferenceSystem {
   refs : Array[SystemEntry]
   mut next_id : Int32
-} derive(Eq, Debug)
+}
 ```
 
 The helper functions are ordinary system operations. They only deal with
@@ -172,15 +178,17 @@ reference should contain.
 
 ```mbt check
 ///|
+#derive(Eq, Debug)
 struct ModelEntry {
   reference : @quickcheck_statemachine.Ref[RefId]
   value : Int32
-} derive(Eq, Debug)
+}
 
 ///|
+#derive(Eq, Debug)
 struct Model {
   refs : Array[ModelEntry]
-} derive(Eq, Debug)
+}
 
 ///|
 fn model_empty() -> Model {
@@ -650,7 +658,7 @@ test "random generation shrinks the logic bug" {
         shrinks~,
         logic~,
         ..
-      )
+      ),
     ) else {
     fail("expected a shrunk postcondition failure")
   }
