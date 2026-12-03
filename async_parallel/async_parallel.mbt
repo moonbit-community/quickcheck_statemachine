@@ -909,8 +909,8 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
               let concurrent_events : Array[@qsm.HistoryEvent[CCon, RCon]] = []
               let left_base = commands.prefix.length()
               let right_base = left_base + commands.left.length()
-              let (left_result, right_result) = @async.with_task_group(group => {
-                let left_task = group.spawn(() => {
+              let branch_results = @async.all([
+                () => {
                   run_branch_async(
                     spec,
                     commands.left,
@@ -919,8 +919,8 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
                     left_base,
                     concurrent_events,
                   )
-                })
-                let right_task = group.spawn(() => {
+                },
+                () => {
                   run_branch_async(
                     spec,
                     commands.right,
@@ -929,9 +929,9 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
                     right_base,
                     concurrent_events,
                   )
-                })
-                (left_task.wait(), right_task.wait())
-              })
+                },
+              ])
+              guard! branch_results is [left_result, right_result]
               let full_history = append_history_events(
                 prefix_state.history,
                 concurrent_events,

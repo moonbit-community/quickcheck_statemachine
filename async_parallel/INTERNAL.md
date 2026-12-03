@@ -122,7 +122,7 @@
    `LinearizationBudgetExceeded`，不会调用 `init_system`；
 4. 调用 `init_system` 创建本 case 的系统；
 5. 通过 `run_prefix_async` 顺序执行 prefix；
-6. 用 `@async.with_task_group` 同时启动 left 和 right；
+6. 用 `@async.all` 并发启动 left 和 right；
 7. 两个分支共享同一个 `system`，各自使用 prefix 环境的副本；
 8. 等待两个分支结束并收集 prefix 历史与并发历史；
 9. 检查分支结果；任一分支失败时转为 `ReplayFailed`；两个分支都失败时，当前
