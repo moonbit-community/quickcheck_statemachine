@@ -1,8 +1,5 @@
 ///|
-// Execution environment:
-// During replay, symbolic variables from the generated program are bound to
-// concrete values returned by the system. This test covers insertion, lookup,
-// missing-variable errors, and merging disjoint environments.
+// Bindings from separate branches should remain accessible after merging.
 test "environment lookup insert merge" {
   let first = @quickcheck_statemachine.Environment::empty()
   let v0 = @quickcheck_statemachine.Var::{ id: 0, }

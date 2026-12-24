@@ -1,13 +1,8 @@
 // ref: https://www.well-typed.com/blog/2019/01/qsm-in-depth/
 
 ///|
-// File-system model and property:
-// The concrete model records directories, file contents, open handles,
-// and the next handle id. The symbolic model mirrors that state but represents
-// files and handles returned by `open` as `Var`s, so the full command program
-// can be generated before any real handle exists. The core property is that
-// each real response agrees with the pure file-system model after reifying
-// symbolic references through the execution environment.
+// Generate operations with symbolic file and handle IDs. During replay, resolve
+// each ID and compare the result with the file system model.
 #derive(Eq, Debug)
 struct FsDir {
   parts : Array[String]
@@ -35,10 +30,8 @@ struct FsOpenEntry {
 }
 
 ///|
-// Concrete model:
-// This is the pure fake/reference implementation. `dirs` and `files` describe
-// durable file-system state, `handles` tracks currently open handles, and
-// `next_handle` predicts the next concrete handle returned by a successful open.
+// Keep file contents separate from open handles. `next_handle` predicts the ID
+// of the next successful open.
 #derive(Eq, Debug)
 struct FsModel {
   dirs : Array[FsDir]
@@ -112,11 +105,8 @@ struct FsSymOpenEntry {
 }
 
 ///|
-// Symbolic model:
-// During generation we know which symbolic file and handle references have been
-// created, but not their concrete values. `handles` tracks currently open
-// symbolic handles, while `created_handles` deliberately keeps closed handles as
-// valid references so tests can exercise the `HandleClosed` error path.
+// `handles` tracks open handles. Keeping closed ones in `created_handles` lets
+// us test `HandleClosed`.
 #derive(Eq, Debug)
 struct FsSymModel {
   dirs : Array[FsDir]
@@ -607,11 +597,7 @@ fn fs_transition(
 }
 
 ///|
-// Concrete postcondition:
-// Execute the same command in the pure model and compare its predicted response
-// with the response observed from the mutable system. This is the lockstep
-// comparison described in the QSM article: the model both predicts the response
-// and advances to the next reference state.
+// Predict the response from the state just before the call.
 fn fs_postcondition(
   model : FsModel,
   command : FsCommand,
@@ -693,11 +679,8 @@ fn fs_sym_read(model : FsSymModel, file_expr : FsFileExpr) -> FsSymResponse {
 }
 
 ///|
-// Symbolic mock response:
-// Open commands allocate fresh variables with `GenSym`; later write/close
-// commands can refer to those variables before execution has produced concrete
-// handles. This is the MoonBit version of QSM's symbolic/concrete reference
-// split.
+// Give each new resource a variable so later commands can refer to it during
+// generation.
 fn fs_sym_mock(
   model : FsSymModel,
   command : FsSymCommand,
@@ -774,13 +757,8 @@ fn fs_sym_transition(
 }
 
 ///|
-// Liberal precondition:
-// The QSM article stresses that preconditions should reject impossible programs,
-// not interesting error cases. We reject references to handles that were never
-// produced by an open command, because they cannot be reified. We still allow
-// operations on closed handles so the model can check that the implementation
-// returns `HandleClosed` rather than hiding that behavior from generation and
-// shrinking.
+// A handle must come from an earlier open. A closed handle still qualifies
+// because using it should return `HandleClosed`.
 fn fs_sym_precondition(
   model : FsSymModel,
   command : FsSymCommand,
@@ -932,11 +910,8 @@ fn fs_remap_file_expr(
 }
 
 ///|
-// Dependency-aware remapping:
-// Shrinking may delete an earlier `open`. Any later command that used the
-// deleted symbolic file or handle must then be rejected, while surviving
-// references are remapped to the fresh variables produced by the rebuilt
-// program.
+// After shrinking, map surviving references to their new names. Reject a use if
+// its open was deleted.
 fn fs_remap_command(
   command : FsSymCommand,
   scope : Map[@quickcheck_statemachine.Var, @quickcheck_statemachine.Var],
@@ -993,11 +968,8 @@ fn fs_shrinker(
 }
 
 ///|
-// Labels used as coverage diagnostics:
-// The file-system example uses labels to make sure generated
-// programs cover meaningful behaviors, not just arbitrary command names. These
-// labels identify multi-open scenarios, successful reads, closed-handle writes,
-// and busy reads.
+// Labels distinguish outcomes that share a command name, such as a busy read
+// and a successful read.
 fn fs_label(
   model : FsModel,
   command : FsCommand,
@@ -1129,13 +1101,8 @@ fn fs_unknown_handle_probe_spec() -> @quickcheck_statemachine.StateMachine[
 }
 
 ///|
-// Symbolic-handle scenario:
-// This hand-written program is the concrete form of 
-// "open a, open b, write through the symbolic handles, close, then read". The
-// property checks that the program can be generated before concrete handles
-// exist, reified at execution time, and still satisfy the pure model. The
-// required labels assert that the scenario covers both multiple open handles and
-// at least one successful read.
+// Open two files, write through their handles and close them before reading.
+// Require both the multiple-open and successful-read labels.
 test "qsm filesystem open-write-read examples pass with symbolic handles" {
   let root = fs_root_dir()
   let z = fs_dir(["z"])
@@ -1188,11 +1155,8 @@ test "qsm filesystem open-write-read examples pass with symbolic handles" {
 }
 
 ///|
-// Impossible-reference precondition:
-// The generator proposes a write through `Var 0` before any open command has
-// introduced that variable. The property checks that generation exhausts its
-// retries and reports a deadlock at step zero instead of producing a program
-// that would fail later during reification.
+// Every attempt refers to a handle before its first open, so generation should
+// deadlock at step zero.
 test "qsm precondition rejects handles that were never created" {
   let result = @quickcheck_statemachine.check(
     fs_unknown_handle_probe_spec(),
@@ -1280,12 +1244,7 @@ test "qsm filesystem shrinker replaces read paths with file references" {
 }
 
 ///|
-// Closed-handle error coverage:
-// In contrast with the previous test, this handle was created by `open` and is
-// therefore a valid symbolic reference even after `close`. The property checks
-// the intentionally liberal precondition: closed-handle writes remain legal test
-// commands so the model can verify the expected `HandleClosed` response and the
-// label can record that coverage.
+// Writing after close should reach the system and produce `HandleClosed`.
 test "qsm precondition still allows closed handle errors" {
   let root = fs_root_dir()
   let a = fs_file(root, "a")
@@ -1323,12 +1282,8 @@ test "qsm precondition still allows closed handle errors" {
 }
 
 ///|
-// Busy-read bug regression:
-// The pure model rejects reading a file while it has an open handle, returning
-// `Busy`. The alternate system skips that check and returns the file contents.
-// The property verifies that the postcondition catches this mismatch and that
-// the recorded history contains the full three-command prefix needed to explain
-// the failure.
+// The buggy system returns contents while the file is open. The model expects
+// `Busy`. Keep all three calls in the failure history.
 test "qsm filesystem catches missing busy read check" {
   let root = fs_root_dir()
   let a = fs_file(root, "a")

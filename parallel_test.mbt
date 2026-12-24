@@ -1,9 +1,5 @@
 ///|
-// Parallel linearisation smoke test:
-// The sad-state blog explains parallel checking as collecting concurrent
-// history and finding an interleaving accepted by the sequential model. This
-// library currently uses a deterministic linearisation path; the test pins the
-// prefix-left-right order that later linearizability checks will refine.
+// Synchronous replay visits the prefix, then the left branch, then the right.
 test "parallel commands linearise deterministically" {
   let first = @quickcheck_statemachine.Command::{
     command: CounterIncr,

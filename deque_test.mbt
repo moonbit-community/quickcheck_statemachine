@@ -1,10 +1,7 @@
 ///|
-// Deque model and property:
-// The mutable system is the standard-library Deque. The model is a plain Array
-// with the same logical order. Every command returns a snapshot rich enough to
-// check mutation results plus the observation APIs that should always agree
-// with the logical sequence: to_array, iterators, front/back, indexed access,
-// views, length, emptiness, and capacity invariants.
+// Use an Array to predict the order of elements in the standard deque. After
+// each command, check the result, the contents visible through each API and the
+// capacity.
 #derive(Eq, Debug)
 enum DequeCommand {
   DequeConstruct(Array[Int32], Int32)
@@ -1700,47 +1697,33 @@ fn run_deque_command(
 }
 
 ///|
-// Deque precondition:
-// This function describes the legal client-side domain for each generated
-// command before it is executed against either the Array model or the real
-// deque. Commands not listed here are total for every model state used by this
-// test, so they remain valid even when the deque is empty.
-//
-// The checks intentionally mirror the standard-library API contracts rather
-// than the generator's current shape. That keeps shrinking and scripted replay
-// honest: if a shrinker creates an out-of-domain command, replay rejects it here
-// instead of letting the command trap while running the system under test.
+// Check the API bounds here so scripts and shrink candidates follow the same
+// rules as generated commands.
 fn deque_precondition(
   model : DequeModel,
   command : DequeCommand,
 ) -> @quickcheck_statemachine.Logic {
   let len = model.values.length()
   let ok = match command {
-    // Direct indexing APIs require an existing element. This covers both
-    // read-only indexing and mutating/removing by index.
+    // Reading, updating or removing an element requires an existing index.
     DequeUnsafePopBack | DequeUnsafePopFront => len > 0
     DequeAt(index) | DequeSet(index, _) | DequeRemove(index) =>
       0 <= index && index < len
-    // Insertion may target the one-past-the-end position, matching Array and
-    // deque insertion semantics.
+    // Insertion also accepts the position just past the last element.
     DequeInsert(index, _) => 0 <= index && index <= len
-    // Drain is represented as a start plus length. Both must be non-negative,
-    // the start may be exactly at the end only for an empty drain, and the
-    // selected range must stay inside the current logical contents.
+    // An empty drain can start at the end. Other ranges must fit inside the
+    // deque.
     DequeDrain(start, drain_len) =>
       0 <= start && 0 <= drain_len && start <= len && start + drain_len <= len
-    // The omitted `len` form drains from `start` through the end.
+    // Omitting `len` drains through the end.
     DequeDrainToEnd(start) => 0 <= start && start <= len
-    // Reserving capacity is valid for zero or positive requests only.
+    // Reserving zero slots is valid.
     DequeReserveCapacity(capacity) => capacity >= 0
-    // Binary search is specified only for sorted input. The generator usually
-    // respects this, but the precondition also protects shrinks and scripts.
+    // Binary search requires sorted input.
     DequeBinarySearch(_) | DequeBinarySearchBy(_) =>
       deque_array_is_sorted(model.values)
-    // blit_to copies from the deque into a destination deque. The source range
-    // must fit the current deque and the destination offset must name an
-    // existing insertion/copy boundary; the destination can grow during the
-    // modelled copy, so we do not require dst_offset + blit_len <= dst.length().
+    // The source range must fit. The destination can grow from any valid
+    // starting offset, including the end.
     DequeBlitTo(dst, src_offset, dst_offset, blit_len) =>
       0 <= src_offset &&
       0 <= dst_offset &&
@@ -1759,12 +1742,9 @@ fn deque_precondition(
       0 <= blit_len &&
       src_offset + blit_len <= len &&
       dst_offset <= len
-    // Chunk size zero would make iteration undefined/non-progressing.
+    // Each chunk must advance the iterator.
     DequeChunks(size) => size > 0
-    // Everything else is total for the tested API surface: pop/front/back/get
-    // report optional results on empty or out-of-range access, truncate clamps or
-    // no-ops for boundary lengths, and clear/filter/map/copy/search-style
-    // commands are valid for any current contents.
+    // The remaining operations also work on empty deques.
     _ => true
   }
   @quickcheck_statemachine.Logic::predicate(
@@ -1774,24 +1754,14 @@ fn deque_precondition(
 }
 
 ///|
-// Deque postcondition:
-// The command runner returns a rich `DequeResponse`: the direct API result, a
-// snapshot of the mutated deque, and observations of any derived deque produced
-// by APIs such as `map`, `filter`, `copy`, `drain`, or `chunks`. The
-// postcondition checks all of those surfaces against a pure Array model.
-//
-// The model is deliberately stricter than a simple `to_array` comparison. It
-// verifies every observation channel that should present the same logical order:
-// length/emptiness, front/back, forward and reverse iterators, callbacks,
-// indexed access, view flattening, and capacity invariants.
+// Check the return value, the original deque after the call and any deque the
+// call produced.
 fn deque_postcondition(
   model : DequeModel,
   command : DequeCommand,
   response : DequeResponse,
 ) -> @quickcheck_statemachine.Logic {
-  // `next` is the Array model after the command. All observable contents below
-  // are derived from this single value so the expected result, mutated snapshot,
-  // and iterator/view checks cannot drift apart.
+  // Use one expected sequence for indexing, iteration and views.
   let next = deque_transition_values(model.values, command)
   let expected_result = deque_expected_result(model, command)
   let expected_front = deque_front_model(next)
@@ -1799,16 +1769,8 @@ fn deque_postcondition(
   let expected_reversed = deque_reverse_array(next)
   let expected_indexed = deque_indexed_model(next)
   let expected_rev_indexed = deque_indexed_model(expected_reversed)
-  // Capacity is intentionally modelled command-by-command because deque APIs
-  // have different allocation promises:
-  //
-  // * reserve_capacity may grow, but cannot shrink below the previous capacity
-  //   or the requested capacity;
-  // * shrink_to_fit should make capacity exactly match length;
-  // * removals and in-place filtering/reversal should preserve existing storage;
-  // * derived/non-mutating APIs should leave the original deque capacity alone;
-  // * push/insert/append may allocate, but must not report less capacity than
-  //   before the operation.
+  // Reserve and insertion can grow the buffer. Shrinking fits it to the
+  // contents. In-place edits and queries preserve capacity.
   let capacity_command_ok = match command {
     DequeReset(values, capacity) =>
       response.capacity == deque_capacity_for_array(values, capacity)
@@ -1884,14 +1846,10 @@ fn deque_postcondition(
     | DequeAppendWrapped(_)
     | DequeBlitSelf(_, _, _) => response.capacity >= model.capacity
   }
-  // Derived deques are returned by APIs that allocate or expose another deque
-  // value. They are checked independently because the original deque may be
-  // unchanged while the returned deque has its own contents and capacity.
+  // Operations such as `map` return a separate deque with its own storage.
   let expected_derived = deque_expected_derived(model, command)
   let derived_ok = deque_observations_match(response.derived, expected_derived)
-  // A few derived results have exact capacity guarantees in addition to the
-  // general observation checks. Keep those assertions separate so failures point
-  // at the capacity promise rather than at the broad snapshot comparison.
+  // Check exact allocation guarantees separately for derived deques.
   let result_capacity_ok = match command {
     DequeConstruct(values, capacity) =>
       expected_derived.length() == 1 &&
@@ -1904,12 +1862,9 @@ fn deque_postcondition(
       response.derived[0].capacity == next.length()
     _ => true
   }
-  // Every concrete deque must at least be able to hold its logical contents;
-  // `capacity_command_ok` layers the per-command allocation promise on top.
+  // Every buffer must fit its contents, even when its exact capacity can vary.
   let capacity_ok = response.capacity >= next.length() && capacity_command_ok
-  // Final lockstep comparison: the direct result must match the Array model,
-  // every observation of the mutated deque must describe `next`, and every
-  // derived deque must match its own expected observation.
+  // Check the result and both snapshots together.
   let ok = response.result == expected_result &&
     response.contents == next &&
     response.length == next.length() &&
@@ -2703,13 +2658,8 @@ fn deque_drain_spec() -> @quickcheck_statemachine.StateMachine[
 }
 
 ///|
-// Random state-machine property:
-// This runs many generated command sequences against the standard-library deque
-// and the Array model. The generator mixes empty/non-empty operations,
-// wraparound-friendly push/pop patterns, indexed edits, filtering/extraction,
-// capacity changes, and non-mutating views/copies. The property is that every
-// response plus every snapshot observation remains equivalent to the model for
-// all generated prefixes.
+// Mix pushes and pops to exercise wraparound, then check edits, copies and
+// views against the same Array model.
 test "deque random operations preserve array semantics" {
   let summary = @quickcheck_statemachine.assert_check(
     deque_random_spec(),

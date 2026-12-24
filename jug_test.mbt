@@ -1,11 +1,8 @@
 // ref: https://stevana.github.io/the_sad_state_of_property-based_testing_libraries.html
 
 ///|
-// Die Hard jug model and property:
-// The model is only the amount of water in the 5L
-// and 3L jugs. Commands are the legal jug actions, and the interesting
-// "failure" is reaching a state where the big jug contains exactly 4L; the
-// failing command program is therefore the puzzle solution.
+// Track the water in the five- and three-litre jugs. A counterexample solves
+// the puzzle by leaving four litres in the larger jug.
 #derive(Eq, Debug)
 struct JugModel {
   big_jug : Int32
@@ -139,10 +136,7 @@ fn jug_search_spec() -> @quickcheck_statemachine.StateMachine[
 }
 
 ///|
-// Transition sanity checks:
-// These assertions document the arithmetic of the fake model itself. They cover
-// fill, empty, and pour actions so the later solution test can rely on
-// `jug_next` as the reference transition relation.
+// Check the arithmetic for filling, emptying and pouring.
 test "die hard jug model covers alternate commands" {
   let model = JugModel::{ big_jug: 1, small_jug: 2, }
   let fill_small = jug_next(model, JugFillSmall)
@@ -161,12 +155,8 @@ test "die hard jug model covers alternate commands" {
 }
 
 ///|
-// Solution-as-counterexample search:
-// The real command runner always returns `JugDone`. The postcondition expects
-// `JugBigJugIs4` exactly when the model reaches four litres, so the runner
-// reports a postcondition failure when random generation reaches the puzzle
-// solution. Shrinking should then reduce the random program to the six-command
-// Die Hard trace from the blog.
+// The runner always returns `JugDone`. Expecting `JugBigJugIs4` at the goal
+// makes the search stop there and shrink the solution to six moves.
 test "die hard jug reports the 4 liter solution" {
   let result = @quickcheck_statemachine.check(
     jug_search_spec(),

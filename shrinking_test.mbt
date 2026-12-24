@@ -1,9 +1,5 @@
 ///|
-// Minimal dependency model for shrinking:
-// `ShrinkNew` produces a symbolic reference and `ShrinkUse` consumes it. This
-// mirrors the file-handle dependency from the blogs without file-system noise,
-// making the property focused on whether the shrinker rejects candidates with
-// dangling symbolic references.
+// `ShrinkNew` creates the reference that `ShrinkUse` needs.
 #derive(Eq, Debug)
 enum ShrinkCommand {
   ShrinkNew
@@ -145,11 +141,8 @@ fn shrink_spec() -> @quickcheck_statemachine.StateMachine[
 }
 
 ///|
-// Dependency-aware shrink regression:
-// Removing the producer command would leave `ShrinkUse(Var 0)` without a
-// binding. The property checks that the shrinker either keeps the producer or
-// rejects the candidate, which is the essential "remove dependent commands
-// together" behavior required for stateful programs.
+// Deleting the producer leaves `ShrinkUse(Var 0)` unbound, so the shrinker must
+// reject that candidate.
 test "shrinking rejects candidates with dangling symbolic refs" {
   let v0 = @quickcheck_statemachine.Var::{ id: 0, }
   let commands = @quickcheck_statemachine.Commands::{

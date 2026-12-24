@@ -1,9 +1,6 @@
 ///|
-/// Async variant of `StateMachine`.
-///
-/// Pure model, generation, reference, shrink, naming, and labelling callbacks keep
-/// the same shape as the synchronous state machine. Only callbacks that touch the
-/// implementation under test are async.
+/// A state machine with async callbacks for `init_system`, `run_command` and
+/// `cleanup`. Generation and model checks run synchronously.
 pub struct AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   init_symbolic_model : () -> MSym
   init_concrete_model : () -> MCon
@@ -30,8 +27,7 @@ pub struct AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
 }
 
 ///|
-/// Builds an async state machine with the same optional defaults as
-/// `StateMachine::new`.
+/// Uses the same callback defaults as `StateMachine::new`.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::new(
   init_symbolic_model~ : () -> MSym,
   init_concrete_model~ : () -> MCon,
@@ -84,10 +80,9 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::new(
 }
 
 ///|
-/// Lifts a synchronous state machine into the async API.
-///
-/// Without suspension points in `run_command`, branch commands still execute
-/// atomically under MoonBit's cooperative async runtime.
+/// Reuses a synchronous specification. Each synchronous command runs atomically
+/// under cooperative scheduling. To let calls overlap, supply an async
+/// `run_command` that yields during the operation.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] AsyncStateMachine::from_sync(
   spec : @qsm.StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
 ) -> AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {

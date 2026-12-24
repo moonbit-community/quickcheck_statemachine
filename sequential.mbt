@@ -1,9 +1,6 @@
 ///|
-/// Summary of a successful generation or replay.
-///
-/// Reports keep both the symbolic command program and the concrete history. The
-/// symbolic program is what should be saved or shrunk; the history is what the
-/// system actually did while replaying that program.
+/// Results of a successful run. Counts cover all cases. The program, history,
+/// labels and command distribution describe the last case.
 #derive(Eq, Debug)
 pub(all) struct RunReport[CSym, RSym, CCon, RCon] {
   // Seed used for the first generated case.
@@ -16,13 +13,13 @@ pub(all) struct RunReport[CSym, RSym, CCon, RCon] {
   commands : Commands[CSym, RSym]
   // Concrete invocation/response trace from the last replay.
   history : History[CCon, RCon]
-  // Deduplicated semantic labels observed during replay.
+  // Distinct labels from the last case.
   labels : Array[String]
   // Command-name counts for the symbolic program.
   command_distribution : Array[(String, Int32)]
-  // Number of accepted shrink steps used before this report was produced.
+  // Number of accepted shrink steps.
   shrinks : Int32
-  // Number of shrink rounds used before this report was produced.
+  // Number of shrink rounds.
   shrink_rounds : Int32
 }
 
@@ -33,14 +30,12 @@ pub extend RunReport with Eq::{not_equal, equal}
 pub extend RunReport with Debug::{to_repr}
 
 ///|
-/// Failures that can occur while generating, replaying, checking, or shrinking.
-///
-/// Each failure stores the symbolic program and concrete history whenever they
-/// are available, so a user can inspect the minimized counterexample in the same
-/// style as QSM's sequential property output.
+/// A failure and the evidence available at that point. Replay the symbolic
+/// commands to reproduce a case and inspect the history to see what the system
+/// returned.
 #derive(Eq, Debug)
 pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
-  // The run configuration is invalid before any command is generated.
+  // A configuration value is outside its allowed range.
   InvalidConfig(String)
   // Symbolic generation failed before a runnable program was available.
   GenerationFailed(
@@ -55,8 +50,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     shrinks~ : Int32,
     shrink_rounds~ : Int32,
   )
-  // A symbolic command mentioned a variable missing from the execution
-  // environment.
+  // The command refers to an unbound variable.
   ReifyFailed(
     step_index~ : Int32,
     symbolic_command~ : CSym,
@@ -78,8 +72,7 @@ pub(all) enum RunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
     shrinks~ : Int32,
     shrink_rounds~ : Int32,
   )
-  // The concrete response could not be matched with the symbolic response that
-  // predicted fresh variables.
+  // Binding the actual response to the predicted variables failed.
   BindFailed(
     step_index~ : Int32,
     symbolic_response~ : RSym,
@@ -140,8 +133,7 @@ pub extend RunFailure with Eq::{not_equal, equal}
 pub extend RunFailure with Debug::{to_repr}
 
 ///|
-// Normalizes any raised MoonBit error into a message that can be stored in
-// `RunFailure`.
+// Store the error as text in the failure report.
 fn error_message(error : Error) -> String {
   error.to_string()
 }
@@ -265,9 +257,7 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon] with_shrink_stats(
 }
 
 ///|
-// Best-effort cleanup used on failure paths. A cleanup error must not hide the
-// original failing command, because that original failure is the useful
-// counterexample.
+// Preserve the original failure even if cleanup also raises.
 fn[S, MCon] cleanup_after_failure(
   cleanup : (MCon, S) -> Unit raise,
   model : MCon,
@@ -296,20 +286,10 @@ fn missing_required_values(
 }
 
 ///|
-/// Replays a symbolic command program against the concrete system.
-///
-/// This is the sequential property loop from QSM:
-///
-/// 1. initialize the system, concrete model, environment, and history;
-/// 2. reify each symbolic command through the environment;
-/// 3. execute the concrete command and record invocation/response history;
-/// 4. check the postcondition against the pre-state model;
-/// 5. bind newly returned concrete references into the environment;
-/// 6. advance/check the concrete model and collect coverage labels.
-///
-/// The generated program already satisfied symbolic preconditions; replay does
-/// not re-check them because its job is to compare the implementation with the
-/// concrete model.
+/// Replays a program that has already passed symbolic preconditions. For each
+/// command, resolve its references, record the call and check the response
+/// against the previous model. Bind new values and check the invariant on the
+/// updated model. After cleanup, check the required labels and command names.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   commands : Commands[CSym, RSym],
@@ -335,8 +315,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
           for step_index = 0, model = (spec.init_concrete_model)(), environment = Environment::empty(), history = initial_history; step_index <
              commands.commands.length(); {
             let symbolic = commands.commands[step_index]
-            // Reification is the point where `Ref::Symbolic(v)` values become
-            // `Ref::Concrete(value)` values returned by earlier commands.
+            // Resolve each variable using values returned by earlier commands.
             match (spec.reify_command)(symbolic.command, environment) {
               Err(error) => {
                 cleanup_after_failure(spec.cleanup, model, system)
@@ -357,8 +336,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
                 let invoked = history.push(
                   Invocation(pid~, command=concrete_command),
                 )
-                // User semantics can raise, for example when a file system,
-                // database, or service call fails unexpectedly.
+                // An exception ends the invocation and stays in the history.
                 let run_result = try
                   (spec.run_command)(concrete_command, system)
                 catch {
@@ -388,8 +366,8 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
                     let responded = invoked.push(
                       Response(pid~, response=concrete_response),
                     )
-                    // Compute the next model before checking the postcondition
-                    // so a failure can report both the previous and next model.
+                    // Compute both states for the failure report. The
+                    // postcondition uses the earlier state.
                     let next_model = (spec.transition_concrete)(
                       model, concrete_command, concrete_response,
                     )
@@ -436,8 +414,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
                         )
                       }
                       Ok(next_environment) => {
-                        // Invariants describe model-wide properties that
-                        // should hold after every successful transition.
+                        // The invariant applies to the new state.
                         let invariant = (spec.invariant)(next_model)
                         if !invariant.eval() {
                           cleanup_after_failure(
@@ -491,8 +468,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
                   ),
                 )
               Ok(_) => {
-                // Coverage is checked after successful replay so it does not
-                // mask a real semantic failure in the system under test.
+                // Check coverage once the program and cleanup have succeeded.
                 let unique_labels = collect_labels(labels)
                 let distribution = command_names(commands, spec.command_name)
                 let missing_labels = missing_required_values(
@@ -538,7 +514,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_commands(
 }
 
 ///|
-/// Alias for replaying a previously generated symbolic command program.
+/// Runs a saved symbolic program with the same checks as `run_commands`.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] replay(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   commands : Commands[CSym, RSym],
@@ -573,13 +549,9 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] shrink_failure(
 }
 
 ///|
-/// Generates and executes many state-machine programs.
-///
-/// Each case uses a deterministic seed derived from `config.seed`. On the first
-/// semantic failure, `check` optionally shrinks the generated program and then
-/// returns the minimized failure. Coverage failures are not shrunk because they
-/// mean a successful run did not include required scenarios, not that a smaller
-/// counterexample should be found.
+/// Generates and runs cases using `config.seed + case_index`. Stops at the
+/// first failure. With shrinking enabled, replay failures trigger a search for
+/// a smaller failing program. Coverage failures retain the full case.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] check(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   config~ : RunConfig = RunConfig::default(),
@@ -654,10 +626,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] check(
 }
 
 ///|
-/// Runs `check` and raises on failure.
-///
-/// This is convenient inside MoonBit tests where a failing property should fail
-/// the test immediately.
+/// Returns the report or fails the test on the first error from `check`.
 pub fn[
   MSym : @debug.Debug,
   MCon : @debug.Debug,
@@ -679,9 +648,7 @@ pub fn[
 }
 
 ///|
-/// Runs `replay` and raises on failure.
-///
-/// Use this for checked-in regression programs or minimized counterexamples.
+/// Replays a regression case and fails the test if replay returns an error.
 pub fn[
   MSym : @debug.Debug,
   MCon : @debug.Debug,

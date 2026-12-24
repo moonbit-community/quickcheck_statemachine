@@ -1,10 +1,7 @@
 ///|
-/// Model transition event passed to coverage labelers.
-///
-/// The standalone `Labeler` helper receives both the model before the command
-/// and the model after the transition. The `StateMachine.label` callback used by
-/// replay is lighter weight: it receives the concrete model before the command,
-/// the concrete command, and the concrete response.
+/// A transition with both model states for a standalone `Labeler`. During
+/// replay, `StateMachine.label` receives the earlier state, command and
+/// response.
 #derive(Eq, Debug)
 pub(all) struct Event[Model, Command, Response] {
   before_model : Model
@@ -35,7 +32,7 @@ pub fn[Model, Command, Response] classify(
 }
 
 ///|
-// Small local helper used by label and command-name coverage checks.
+// Shared by label and command coverage checks.
 fn contains_string(values : Array[String], value : String) -> Bool {
   for item in values {
     if item == value {
@@ -46,10 +43,7 @@ fn contains_string(values : Array[String], value : String) -> Bool {
 }
 
 ///|
-/// Deduplicates labels while preserving first-seen order.
-///
-/// The report only needs to show whether a scenario occurred at least once, but
-/// preserving order keeps the output stable for tests and saved diagnostics.
+/// Keeps the first occurrence of each label in execution order.
 pub fn collect_labels(labels : Array[String]) -> Array[String] {
   let unique : Array[String] = []
   for label in labels {
@@ -61,10 +55,7 @@ pub fn collect_labels(labels : Array[String]) -> Array[String] {
 }
 
 ///|
-/// Counts how often each command name appears in a generated program.
-///
-/// `command_name` coverage is a coarse audit that generation is exploring every
-/// operation family expected by the test.
+/// Counts occurrences of each command name in a program.
 pub fn[CSym, RSym] command_names(
   commands : Commands[CSym, RSym],
   name : (CSym) -> String,

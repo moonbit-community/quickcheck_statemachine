@@ -1,8 +1,5 @@
 ///|
-// Symbolic reference generation:
-// Command programs are generated before concrete resources exist, so fresh
-// variables must be deterministic and monotonic. This pins the variable sequence
-// used by mock responses and dependency-aware shrinking.
+// Rebuilding a program must allocate variables in the same order.
 test "gensym fresh vars are monotonic" {
   let gen = @quickcheck_statemachine.GenSym::new()
   let (first, gen) = gen.fresh()

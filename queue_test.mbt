@@ -1,10 +1,7 @@
 // ref: https://stevana.github.io/the_sad_state_of_property-based_testing_libraries.html
 
 ///|
-// Queue model and property:
-// `QueueState` is the pure fake used as the specification. It stores each queue
-// as a normal FIFO array plus a fixed capacity; `QueueSystem` is the mutable
-// circular-buffer implementation.
+// Compare the circular buffer with a FIFO array and a fixed capacity.
 #derive(Eq, Debug)
 struct QueueId {
   id : Int32
@@ -134,11 +131,8 @@ fn queue_exists(
 }
 
 ///|
-// The precondition is the client contract for valid queue operations: users may
-// create positive-capacity queues, put only while not full, get only while not
-// empty, and query only existing queues. When the generator repeatedly proposes
-// a full `put`, generation should deadlock instead of executing an invalid
-// command against either implementation.
+// Require an existing queue for each operation. A put needs space and a get
+// needs an element.
 fn queue_precondition(
   model : QueueState,
   command : QueueCommand,
@@ -162,9 +156,7 @@ fn queue_precondition(
 }
 
 ///|
-// The first blog run deliberately forgot the "queue is full" precondition. This
-// variant keeps that bug available as a regression scenario so the checked-in
-// examples can show both the failing fake and the later fixed precondition.
+// This version allows puts on full queues to reproduce the original overwrite.
 fn queue_precondition_without_full_check(
   model : QueueState,
   command : QueueCommand,
@@ -619,10 +611,8 @@ fn queue_full_probe_spec() -> @quickcheck_statemachine.StateMachine[
 }
 
 ///|
-// Blog counterexample before adding `QueueIsFull`:
-// `New 1, Put q 0, Put q 1, Get q` fails against the original circular buffer
-// because the second put overwrites the only slot, while the fake still models a
-// FIFO queue containing both values.
+// With one slot, the second put overwrites 0 with 1. The FIFO model still
+// expects 0 on the next get.
 test "queue blog full counterexample fails without full precondition" {
   let q0 = queue_symbolic_ref(0)
   let commands : Array[QueueCommand] = [
@@ -652,11 +642,8 @@ test "queue blog full counterexample fails without full precondition" {
 }
 
 ///|
-// Precondition regression:
-// The generator intentionally tries to put into a capacity-one queue after it is
-// full. The property is not about the circular buffer response; it checks that
-// the state-machine runner consults the model before execution and returns a
-// deadlock with the already-generated prefix.
+// Repeated puts on a full queue exhaust the attempts for this step. The failure
+// should include the valid prefix.
 test "queue full command is rejected by precondition" {
   let result = @quickcheck_statemachine.check(
     queue_full_probe_spec(),
@@ -684,10 +671,8 @@ test "queue full command is rejected by precondition" {
 }
 
 ///|
-// Blog-style random property:
-// This is the successful analogue of `quickCheck prop_queue`: generated symbolic
-// queue handles are bound to concrete queue ids during replay, and every response
-// is checked against the FIFO fake.
+// Resolve each symbolic queue ID and check its operations against the FIFO
+// model.
 test "queue random generation passes with corrected circular buffer" {
   let summary = @quickcheck_statemachine.assert_check(
     queue_random_spec(),
@@ -700,10 +685,8 @@ test "queue random generation passes with corrected circular buffer" {
 }
 
 ///|
-// Blog regression after adding `Size` to the generator:
-// With the original allocation bug, a capacity-one queue uses one slot. After one
-// put, the circular index wraps back to zero, so `Size` reports zero instead of
-// the FIFO model's one element.
+// With one slot, the first put wraps the write index to zero. The buggy size
+// calculation reports an empty queue.
 test "queue blog size counterexample catches capacity bug" {
   let q0 = queue_symbolic_ref(0)
   let commands : Array[QueueCommand] = [
@@ -727,9 +710,7 @@ test "queue blog size counterexample catches capacity bug" {
 }
 
 ///|
-// Blog regression after fixing allocation but before fixing wrapped sizes:
-// Raw signed remainder can return `-1` after the output index has advanced past
-// the input index.
+// Signed remainder can give -1 when the read index passes the write index.
 test "queue blog raw modulo counterexample catches negative size bug" {
   let q0 = queue_symbolic_ref(0)
   let commands : Array[QueueCommand] = [
@@ -755,9 +736,8 @@ test "queue blog raw modulo counterexample catches negative size bug" {
 }
 
 ///|
-// Blog regression after the attempted `abs` fix:
-// `abs(input - output)` happens to work for capacity-one queues, but it
-// undercounts once a larger queue wraps around.
+// Absolute difference works for capacity one but undercounts after wraparound
+// in a larger buffer.
 test "queue blog abs size counterexample catches wrapped size bug" {
   let q0 = queue_symbolic_ref(0)
   let commands : Array[QueueCommand] = [
@@ -784,12 +764,7 @@ test "queue blog abs size counterexample catches wrapped size bug" {
 }
 
 ///|
-// Circular-buffer size regression:
-// The queue example shows that size bugs often survive trivial capacity-one
-// tests and only appear after the input/output indices wrap. These two scripts
-// pin both cases: a one-element queue and a wraparound sequence where the
-// correct size formula must account for modulo arithmetic rather than an
-// absolute difference.
+// Check the one-slot boundary and a larger queue whose write index has wrapped.
 test "queue size regressions pass with corrected circular buffer" {
   let q0 = queue_symbolic_ref(0)
   let size_one : Array[QueueCommand] = [
@@ -848,10 +823,8 @@ test "queue size regressions pass with corrected circular buffer" {
 }
 
 ///|
-// Bug-finding regressions:
-// The same random state-machine property catches the historical circular-buffer
-// mistakes after `Size` is part of the generator: allocating only `capacity`
-// slots, and then using absolute difference for wrapped sizes.
+// Generating size queries exposes both the missing spare slot and the incorrect
+// distance between wrapped indices.
 test "queue random generation catches capacity size bug" {
   let result = @quickcheck_statemachine.check(
     queue_random_spec(bug=QueueCapacityBug),

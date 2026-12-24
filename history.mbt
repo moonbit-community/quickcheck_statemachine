@@ -1,9 +1,7 @@
 ///|
-/// Logical process id used to pair an invocation with its response.
-///
-/// Sequential runs use the step index as the pid. Parallel checking can assign
-/// different ids to operations that overlap in time and then search for a valid
-/// linearization of those operations.
+/// Pairs a call with its response or exception. Sequential replay uses the step
+/// index. Concurrent calls keep their own IDs even when they finish out of
+/// order.
 #derive(Eq, Hash, Debug)
 pub(all) struct Pid {
   id : Int32
@@ -19,11 +17,7 @@ pub extend Pid with Hash::{hash, hash_combine}
 pub extend Pid with Debug::{to_repr}
 
 ///|
-/// One event in an execution trace.
-///
-/// A complete operation normally appears as an `Invocation` followed later by a
-/// `Response`. If the system under test raises, the matching terminal event is
-/// an `Exception` instead.
+/// An invocation starts a call. A response or exception ends it.
 #derive(Eq, Debug)
 pub(all) enum HistoryEvent[C, R] {
   Invocation(pid~ : Pid, command~ : C)
@@ -38,12 +32,8 @@ pub extend HistoryEvent with Eq::{not_equal, equal}
 pub extend HistoryEvent with Debug::{to_repr}
 
 ///|
-/// Ordered trace of command invocations, responses, and exceptions.
-///
-/// The history is kept in the same representation used by state-machine
-/// testing literature: it records observable calls rather than only final
-/// results, which is the information needed for counterexamples and future
-/// linearizability checks.
+/// Events in the order they occurred. The async runner uses this order to
+/// determine which calls overlapped.
 #derive(Eq, Debug)
 pub(all) struct History[C, R] {
   events : Array[HistoryEvent[C, R]]
@@ -73,9 +63,7 @@ pub fn[C, R] History::push(
 }
 
 ///|
-/// Invocation paired with its eventual response or exception.
-///
-/// This derived view is easier to inspect and format than the raw event stream.
+/// A call paired with its response or exception.
 #derive(Eq, Debug)
 pub(all) struct Operation[C, R] {
   pid : Pid
@@ -91,10 +79,8 @@ pub extend Operation with Eq::{not_equal, equal}
 pub extend Operation with Debug::{to_repr}
 
 ///|
-/// Groups a raw history into operations by matching events with the same pid.
-///
-/// Responses are matched with the most recent unfinished invocation for the pid.
-/// This supports traces where operations from several pids are interleaved.
+/// Matches each terminal event to the most recent unfinished call with the same
+/// process ID.
 pub fn[C, R] make_operations(history : History[C, R]) -> Array[Operation[C, R]] {
   let operations : Array[Operation[C, R]] = []
   for event in history.events {

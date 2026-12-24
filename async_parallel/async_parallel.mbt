@@ -9,7 +9,7 @@ fn error_message(error : Error) -> String {
 }
 
 ///|
-// Mirrors the root package validation helper without exposing new sync API.
+// Keep these limits in sync with the root package.
 fn validate_generation_config(config : @qsm.RunConfig) -> String? {
   if config.cases < 0 {
     Some("cases must be non-negative")
@@ -268,6 +268,8 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] commands_are_parallel_safe(
       return false
     }
   }
+  // Check variable counts with fresh mocks. Keep the recorded responses for
+  // transitions so later commands still refer to the original variables.
   for permutation in command_permutations(chunk) {
     let accepted = for index = 0, model = model_after_prefix, gen_sym = @qsm.GenSym::new(); index <
                       permutation.length(); {
@@ -762,6 +764,8 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] linearise_dfs(
   if events.length() == 0 {
     return Ok((model, labels))
   }
+  // A call that starts after the first response must follow that completed
+  // operation. Only earlier invocations can come first.
   let candidate_count = opening_invocation_count(events)
   let failures : Array[@qsm.Logic] = []
   if candidate_count == 0 {
@@ -850,6 +854,8 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] linearise_history(
 }
 
 ///|
+/// Runs the prefix sequentially, then checks whether the two branches have a
+/// valid sequential order. Together the branches may contain up to six calls.
 pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_async(
   spec : AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   commands : @qsm.ParallelCommands[CSym, RSym],
@@ -1167,6 +1173,8 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands_asy
 }
 
 ///|
+/// Generates parallel cases and stops at the first failure. A successful report
+/// includes totals across all cases and the history of the last case.
 pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] check_parallel_async(
   spec : AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   config~ : @qsm.RunConfig = @qsm.RunConfig::default(),
@@ -1231,6 +1239,7 @@ pub async fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] check_parallel_async(
 }
 
 ///|
+/// Returns the report from `check_parallel_async` or fails the test.
 pub async fn[
   MSym : @debug.Debug,
   MCon : @debug.Debug,

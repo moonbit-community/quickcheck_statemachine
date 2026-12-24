@@ -1,13 +1,8 @@
 // ref: https://stevana.github.io/the_sad_state_of_property-based_testing_libraries.html
 
 ///|
-// Counter model and property:
-// The model is the single integer value that a correct mutable counter should
-// contain after each prefix of the command program. `CounterIncr` advances that
-// model by one, while `CounterGet` observes it. The property under test is the
-// basic state-machine lockstep property : after each concrete
-// command, the observed response must match the response predicted by the pure
-// model.
+// An integer models the counter. Each increment adds one, and each read checks
+// the running total.
 fn case_config(
   max_commands~ : Int32,
   cases~ : Int32 = 1,
@@ -230,11 +225,7 @@ fn counter_increments_then_get(count : Int32) -> Array[CounterCommand] {
 }
 
 ///|
-// Faithful implementation regression:
-// This script exercises both command names and checks that generation,
-// execution, transition, and postcondition stay in lockstep for a small program.
-// It is the positive contract test for the fake/model: the real counter and the
-// model should agree after every prefix.
+// Read between increments to check intermediate values.
 test "counter passes against faithful implementation" {
   let commands : Array[CounterCommand] = [
     CounterIncr,
@@ -265,9 +256,7 @@ test "counter passes against faithful implementation" {
 }
 
 ///|
-// Passing property:
-// This is the direct analogue of `quickCheck prop_counter`: generated command
-// programs are checked against the faithful counter implementation.
+// Check randomly generated sequences against the integer model.
 test "counter random generation passes against faithful implementation" {
   let summary = @quickcheck_statemachine.assert_check(
     counter_random_spec(),
@@ -280,12 +269,8 @@ test "counter random generation passes against faithful implementation" {
 }
 
 ///|
-// Bug-finding regression:
-// This mirrors the counter examples used to motivate stateful property tests:
-// a long prefix can move the implementation into a state where a later
-// observation reveals the bug. The implementation stops incrementing at 42, but
-// the pure model reaches 43; the `Get` response therefore violates the
-// postcondition while the transition model itself remains deterministic.
+// The counter sticks at 42. The next increment takes the model to 43, and the
+// read exposes the difference.
 test "counter catches value 42 increment bug" {
   let commands = counter_increments_then_get(43)
   let result = @quickcheck_statemachine.check(
@@ -319,11 +304,8 @@ test "counter catches value 42 increment bug" {
 }
 
 ///|
-// Generated property:
-// Instead of replaying a hand-picked script, this lets the state-machine runner
-// generate many command programs from the model. The seeded run reliably reaches
-// the 42 bug, then dependency-free command deletion shrinks the failing program: 
-// many increments followed by the first observation that exposes the wrong state.
+// This seed reaches 43. Shrinking removes the reads that precede the first
+// mismatch.
 test "counter random generation shrinks value 42 increment bug" {
   let result = @quickcheck_statemachine.check(
     counter_random_spec(run_command=run_counter_with_42_bug),

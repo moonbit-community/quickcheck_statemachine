@@ -1,271 +1,134 @@
-# async_parallel Internal Design
+# async_parallel 如何检查并发历史
 
-本文档面向维护者，说明 `async_parallel` 包的设计目标、主要算法和当前实现边
-界。外部用户文档见 `README.mbt.md`。
+一个初值为 0 的计数器，左分支把它加一，右分支读到 0。这次读取是否正确？
 
-## 设计目标
+要看两个调用发生的时间。如果加一已经返回，读取才开始，读到的就应该是 1。
+如果两个调用有重叠，读取可能发生在加一生效之前，读到 0 也合理。
 
-`async_parallel` 沿用根包 `quickcheck_statemachine` 的模型、命令、环境、
-历史和报告类型，并在这些类型之上增加真正的异步并行执行路径。
+这就是检查器要回答的问题。**能否把每次操作看作在调用到返回之间的某一瞬间生效，
+使顺序模型能够解释所有实际返回值？** 如果能，这段历史就可以线性化。
 
-核心约束如下：
+## 从调用记录推导顺序
 
-- 复用根包的 `StateMachine` 心智模型，降低同步规格迁移成本；
-- 只让触达被测系统的回调异步化，保持生成和模型检查的确定性；
-- 保持 `RunReport`、`ParallelCommands`、`Commands`、`History`、
-  `Environment` 等公共数据结构一致；
-- 不修改根包同步 `RunFailure` 的枚举，异步并行专属失败单独放入
-  `AsyncRunFailure`；
-- 线性化搜索必须有较小且明确的预算，避免并发后缀稍大时产生不可控的阶乘搜索。
+运行时能观察到一项操作何时开始、何时返回，以及返回了什么。至于它在这段时间里
+何时生效，需要结合模型来推断。以计数器为例，假设记录了下面四个事件。
 
-当前实现是二分支并行：一个顺序 prefix，加上 left/right 两个并发 suffix。
+| 事件顺序 | 左分支 A | 右分支 B |
+| --- | --- | --- |
+| 1 | 调用加一 | |
+| 2 | | 调用读取 |
+| 3 | | 返回 0 |
+| 4 | 加一完成 | |
 
-## 文件分工
+A 先开始，B 先结束。可以把 A 的生效时刻放在 B 读取之前，也可以放在它之后。
+这两种顺序都符合调用时间，只有一种能解释读到的值。
 
-- `async_program.mbt` 定义公共规格类型 `AsyncStateMachine`，以及
-  `AsyncStateMachine::new` 和 `AsyncStateMachine::from_sync`；
-- `async_failure.mbt` 定义 `AsyncRunFailure`，并提供把同步 `RunFailure`
-  包装进 async 失败的内部 helper；
-- `async_parallel.mbt` 实现生成、并行执行、环境合并、线性化、覆盖率报告和
-  顶层入口；
-- `*_wbtest.mbt` 覆盖内部生成和线性化细节；
-- `*_test.mbt` 覆盖外部 API 行为。
+| 尝试的顺序 | 模型如何推演 | 结论 |
+| --- | --- | --- |
+| A → B | 加一后模型值为 1，读取应返回 1 | 与实际返回的 0 冲突 |
+| B → A | 读取时模型值为 0，随后加一 | 两次响应都符合模型 |
 
-## AsyncStateMachine 的形状
+两个顺序的最终值都是 1。只看最终状态会丢掉区分这两条路径的关键信息。
+即使 B 返回的是 1，事件的先后次序也可以完全相同，此时能解释历史的就变成了 A → B。
 
-`AsyncStateMachine` 基本镜像根包的 `StateMachine`。差异只有：
+现在把 A 的完成事件移到 B 开始之前。此时 A 的整个调用区间都在 B 之前，
+因此唯一允许的顺序是 A → B。如果 B 仍然返回 0，这段历史就无法线性化。
+这也解释了为什么要同时记录调用和返回。
 
-- `init_system : async () -> S`
-- `run_command : async (CCon, S) -> RCon`
-- `cleanup : async (MCon, S) -> Unit`
+## 搜索如何选出下一步
 
-其他回调保持同步、纯粹和确定。生成阶段不应触达真实系统，也不应受到异步调度
-影响。`from_sync` 把同步回调包成 async 形状。它不会让同步命令内部自动产生
-调度点。
+把“操作 X 返回后，操作 Y 才开始”记作 `X ≺ Y`。这是一种偏序。
+同一分支依次执行的操作自然满足这个关系，两个分支之间也可能有这样的先后约束。
+搜索要把这个偏序补成一个完整的顺序，同时让模型接受每一步。
 
-`AsyncStateMachine::new` 的默认值与根包 `StateMachine::new` 对齐：可选逻辑
-默认为 `Logic::top()`，`response_vars`、`shrinker` 和 `label` 默认为空，
-`remap_command` 默认 identity，`cleanup` 默认 no-op，`command_name` 默认
-`"command"`。
+### 为什么只看第一个返回事件之前的调用
 
-## 生成流程
+每轮搜索都在剩余事件中找第一个返回事件，假设它属于操作 X。
 
-生成入口是内部函数 `generate_parallel_commands_async_spec`：
+- 在这个返回事件之后才开始的操作，都有一个必须排在它前面的 X，因此这一轮要跳过。
+- 在这个返回事件之前已经开始的操作，开始时还没有任何剩余操作返回。
+  所以它们都没有必须先执行的前驱，都可以尝试排在下一位。
 
-1. `generate_commands_with_seed_async_spec` 从 `init_symbolic_model` 开始生成
-   一个顺序 `Commands`；
-2. 每一步在当前模型上调用 `generator(model, config.size, rng)`；如果候选命令
-   被 `precondition` 拒绝，同一个 step 会继续重试，最多重试
-   `config.max_tries` 次；
-3. 任一次尝试返回 `None` 都表示自然停止，不会继续消耗剩余 retry 预算；
-4. 对 `Some(command)` 先检查 `precondition`；
-5. 如果连续 `config.max_tries` 个 `Some(command)` 都被 `precondition` 拒绝，
-   则返回 `Deadlock`；
-6. `mock` 产生符号响应并推进 `GenSym`；
-7. `response_vars` 写入 `Command.vars`；
-8. `transition_symbolic` 推进符号模型。
+这两条恰好找出了偏序中所有可以先选的操作。选定其中一个，就移除它的调用和返回，
+保留其余事件的相对顺序。剩余操作之间的先后约束也随之保留下来，下一轮可以沿用同一规则。
 
-生成完成后，`split_parallel_commands_after_generation_async` 将顺序程序拆成
-并行形状：
+### 为什么要回溯
 
-- `prefix_len = len / 2`；
-- prefix 之后从左到右尝试选择最多 `max_parallel_operations()` 个命令作为并
-  发 chunk；
-- chunk 通过 `commands_are_parallel_safe` 逐个扩张；第一个不安全候选会终
-  止扩张，不继续扫描后续候选；
-- chunk 的前半部分成为 left，后半部分成为 right；chunk 长度为奇数时，
-  left 取 `chunk.length() / 2` 个命令，right 取得剩余命令；
-- chunk 之后的顺序命令当前会被丢弃，不会形成 tail。
+在上面的例子里，先选 A 完全符合模型。加一成功，模型从 0 变成 1。
+直到检查 B 的返回值时，才发现这条路走不通。因此，每选一步，都要保留回到上一步
+尝试其他候选的机会。
 
-`max_parallel_operations()` 当前返回 6。这个值同时约束生成出来的并发 chunk
-和手工传入命令的线性化预算。
+`linearise_dfs` 用深度优先搜索实现这个过程。每一层都有一个当前模型和一段剩余历史。
+当前模型代表已经选定的操作依次生效后的状态，剩余历史里保存着还需要解释的调用。
 
-## 并发安全筛选
+1. 如果历史为空，所有响应都已得到解释，搜索成功。
+2. 依次尝试第一个返回事件之前的调用。按 `Pid` 找到配对的响应，
+   用 `postcondition` 检查当前状态能否解释这个实际返回值。
+3. 如果响应合理，用 `transition_concrete` 计算下一状态，再用 `invariant`
+   检查该状态。任一检查失败，就可以跳过以这一步开头的所有后续顺序。
+4. 两项检查都通过时，移除这对事件，带着下一状态继续搜索。如果后续搜索失败，
+   就从本层原来的模型和历史尝试下一个候选。
 
-`commands_are_parallel_safe` 避免生成出明显不适合放进并发 chunk 的命令。
-它只做生成阶段的保守过滤，不提供最终正确性证明。
+搜索只在模型上推演，真实系统只执行这一遍。模型转换需要保留旧状态，
+否则一条失败路径上的修改就会影响另一条路径。覆盖率标签也随路径分别收集。
 
-检查包含两层：
+找到一条完整路径就足以证明这段历史可以线性化。反过来，任何合法顺序的第一步
+一定在候选集合里，去掉它之后同样成立。因此，当所有候选都走不通时，
+检查器可以报告 `LinearizationFailed`，并用失败的谓词解释哪些响应或状态产生了冲突。
 
-1. 对 chunk 中每个命令调用 `remap_command(command.command, prefix_scope)`。
-   这里的 scope 只包含 prefix 已经产生的变量，并通过 `extend_identity_scope`
-   构造；检查过程中不会把 chunk 自己产生的新变量加入 scope。变量依赖检测
-   取决于规格提供的 `remap_command`：如果命令依赖 chunk 内部先前命令产生
-   的新变量，正确实现的 `remap_command` 会因为 scope 缺失返回 `None`，该候选
-   会被排除在并发 chunk 外。默认 identity `remap_command` 不会自行检查命令里
-   的变量引用。`remap_command` 的结果只用于判断是否为 `Some`，不会改写保存在
-   chunk 中的命令。
-2. 枚举 chunk 的所有排列。每个排列都从新的 `GenSym::new()` 开始模拟，并且
-   必须满足：
-   - 当前模型下 `precondition` 为真；
-   - 用当前模型和排列模拟中的当前 `GenSym` 调用 `mock` 后，
-     `response_vars(mock_response)` 的数量等于原命令记录的
-     `vars.length()`；
-   - `transition_symbolic` 能用原命令记录的符号响应依次推进模型。
+## 怎样生成有意义的并发用例
 
-排列检查不要求重新调用 `mock` 得到的响应与原命令记录的响应相等。它只验证
-这个排列下的前置条件、变量数量和符号模型推进是否仍然自洽；新模拟出来的响应
-不会替换原命令中保存的符号响应或变量。
+检查器需要一个已知的起始状态。生成器先按顺序生成一段程序，把前半段作为
+`prefix`，用它创建资源、准备数据。执行时，前缀中的每一步都能直接用顺序模型检查。
+前缀结束时的模型就是搜索的起点。
 
-枚举所有排列会增长很快。chunk 上限是 6，检查规模可控。这样做的直接收益是：
-生成阶段不会把有顺序依赖的命令硬塞进并发后缀；真正的语义错误仍然交给运行
-阶段和线性化阶段报告。
+剩下的命令在原顺序中合法，换个顺序却可能连执行条件都不满足。生成器从前缀之后
+逐条扩展候选序列，每加入一条，就检查两类依赖。
 
-## 执行流程
+### 资源是否已经可用
 
-公共入口 `run_parallel_commands_async` 的高层流程如下：
+假设一条命令打开文件，另一条命令用返回的句柄写入。把它们分到两个分支后，
+写入可能先开始，此时连要写哪个句柄都还不知道。把打开文件放进前缀，
+两个分支就都能在启动时拿到句柄。
 
-1. 校验 `RunConfig` 中的非负和正数约束；
-2. 把 `ParallelCommands` 扁平化为 `all_commands`，用于报告和失败上下文；
-3. 检查 `left.length() + right.length()` 是否超过
-   `max_parallel_operations()`，超过时立即返回
-   `LinearizationBudgetExceeded`，不会调用 `init_system`；
-4. 调用 `init_system` 创建本 case 的系统；
-5. 通过 `run_prefix_async` 顺序执行 prefix；
-6. 用 `@async.all` 并发启动 left 和 right；
-7. 两个分支共享同一个 `system`，各自使用 prefix 环境的副本；
-8. 等待两个分支结束并收集 prefix 历史与并发历史；
-9. 检查分支结果；任一分支失败时转为 `ReplayFailed`；两个分支都失败时，当前
-   匹配顺序优先报告 left 失败；
-10. 两个分支都成功后，合并分支环境增量；
-11. 对并发历史执行线性化搜索；
-12. 成功后调用 `cleanup`，再做覆盖率检查并构造 `RunReport`。
+这里要区分被测系统和测试程序里的变量。两个分支操作同一个文件系统，所以一个分支
+写入的数据可能被另一个分支读到。每个分支各自持有一份从前缀复制来的变量表，
+所以新绑定的句柄名只在本分支内可见。执行结束后合并新增绑定，可以发现两个分支
+给不同的返回结果分配了同一个变量名的情况。
 
-`run_prefix_async` 基本是根包 `run_commands` 的 prefix 子集：reify、记录
-invocation、执行命令、记录 response 或 exception、计算 next model、用执行
-前模型检查 postcondition、bind response、检查 invariant、收集 label。prefix
-失败时返回 `AsyncReplayFailure`，其中保存原始 `RunFailure` 和用于 cleanup
-的模型。
+生成器通过 `remap_command` 检查每条候选命令的引用能否仅靠前缀变量解析。
+这个检查依赖规格在变量缺失时返回 `None`。默认回调原样返回命令，使用符号引用的规格
+需要自行实现这项检查。
 
-`run_branch_async` 只负责单分支执行和环境推进。它不检查 postcondition 或
-invariant，因为并发分支的合法性要在线性化阶段按某个全局顺序判断。分支内部
-会在 reify 成功后记录 invocation；执行成功时记录 response，执行抛错时记录
-exception；bind 失败发生在 response 已记录之后。reify、execution、bind 失败
-都会归约为内部 `BranchFailure`。
+### 换个顺序后，操作是否仍然合法
 
-## 历史模型
+假设队列初始为空，规格要求出队时队列里有元素。先入队再出队是合法的，
+反过来就违反了前置条件。如果把这对命令交给两个分支，测试结果就取决于调用方
+是否恰好遵守了队列的使用约定。可以先在前缀里放入一个元素，让两种顺序都能执行。
 
-历史使用根包 `History[CCon, RCon]` 和 `HistoryEvent`：
+生成器从前缀结束时的符号模型出发，模拟候选序列的每一种排列。每一步都要满足
+前置条件，而且 `mock` 预测的新变量数量要和原记录一致，才能让这些变量逐一对应。
+推进符号模型时沿用原记录的响应，以保留程序里已经使用的变量名。
 
-- prefix 中成功执行的每个命令是严格相邻的 `Invocation` 和 `Response`；
-- prefix 或分支执行阶段抛错时，已经记录的调用会以相邻或后续的 `Exception`
-  作为终止事件；reify 失败不会产生 invocation；bind 失败不会新增
-  `Exception`，此前记录的 `Response` 会保留；
-- 并发分支把事件 push 到同一个 `concurrent_events` 数组；
-- `Pid` 分配遵循扁平命令顺序：prefix、left、right；
-- `full_history = prefix_state.history + concurrent_events`。
+这个筛选比实际执行更严格。分支划分之前，它连将来会落在同一分支、按固定顺序执行的
+命令也会交换尝试。遇到第一个无法加入的命令，生成器就停止扩展，把已经接受的部分
+平分给左右分支。这样会舍弃一些可行的用例，例如同一分支内先打开文件再写入的组合。
 
-`run_command` 抛出的错误会被捕获并转换成字符串，历史中记录 `Exception`。分
-支异常随后通过 `branch_failure_to_run_failure` 转换成根包的
-`ExecutionFailed`。分支 bind 失败同样会在进入线性化前转成
-`ReplayFailed(... BindFailed ...)`。正常进入线性化阶段的并发历史只包含成功分
-支产生的 `Invocation` 和 `Response`。
+## 检查结果能说明什么
 
-## 环境隔离与合并
+生成和验证都要考虑多种顺序，判断标准各有不同。
 
-prefix 执行完成后得到基础 `Environment[V]`。left 和 right 都从
-`copy_environment(base)` 开始运行。两个分支不能通过环境看到彼此新创建的
-变量。
+| 阶段 | 要回答的问题 | 何时停止 |
+| --- | --- | --- |
+| 生成 | 候选命令的所有排列都满足符号检查吗？ | 一个排列失败就停止扩展 |
+| 验证 | 有没有一种符合实时顺序的排列能解释实际响应？ | 找到一个完整解释就通过 |
 
-分支成功后：
+对 `n` 条命令，生成阶段一次最多要检查 `n!` 种排列。验证阶段可以利用实时顺序和
+模型提前排除路径。例如两个分支各有 3 条命令，保留各自内部顺序后，最多只剩
+20 种交错方式，而生成阶段要考虑 720 种排列。因此两个分支合计限制为 6 条命令。
+顺序前缀只有一种执行顺序，可以把较长的准备过程放在那里。
 
-1. `environment_delta(base, branch_env)` 只取基础环境中不存在的新绑定；
-2. 先把 left delta merge 到 base；
-3. 再把 right delta merge 到上一步结果；
-4. 如果 merge 发现重复变量，返回 `BranchEnvironmentMergeFailed`。
-
-delta 会过滤掉 base 已有变量。根包 `Environment::insert` 本身允许覆盖已有
-绑定。当前实现实际检测的是 left/right 两个分支之间的新绑定冲突；它不会把分
-支覆盖 prefix 已有变量识别为 merge 冲突。规格的 `bind_response` 应避免覆盖
-已有变量。merge 后的环境不会继续用于后续命令，并行程序在 right 之后没有
-tail。未来如果扩展为 prefix + suffixes + tail，需要保留并传递合并后的环境。
-
-## 线性化算法
-
-线性化入口是 `linearise_history(spec, start_model, history, max_operations)`。
-
-它首先用 `count_invocations` 统计并发历史中的操作数量。超过预算时返回
-`BudgetExceeded`。预算内调用 DFS：
-
-1. 如果事件为空，说明所有操作都已选择，返回最终模型和标签；
-2. `opening_invocation_count` 找到历史开头连续的 invocation 数量；
-3. DFS 只能从这些 opening invocation 中选候选操作；
-4. 对候选 `Pid` 查找后续匹配 response；
-5. 用当前模型执行 `postcondition`；
-6. 通过 `transition_concrete` 得到下一模型；
-7. 检查 `invariant`；
-8. 移除 invocation/response 这一对事件，递归处理剩余事件；
-9. 如果所有候选都失败，把失败 logic 聚合为 `NotLinearizable`。
-
-只允许选择 opening invocation 是维护实时顺序的关键：一旦历史中出现 response
-或 exception，后续才 invocation 的操作就不能被移动到它之前。DFS 搜索所有
-遵守 invocation/response 偏序的顺序解释。
-
-当前 DFS 只把正常 `Response` 作为可线性化事件处理。出现 `Exception` 的分支
-会在进入线性化前被转换为 `ReplayFailed(... ExecutionFailed ...)`。正常的线
-性化输入不应包含 exception。
-
-## 覆盖率与报告
-
-成功线性化后：
-
-- 先用线性化结果中的最终模型调用 `cleanup`；
-- cleanup 成功后合并 prefix labels 和 parallel labels；
-- `collect_labels` 去重；
-- `command_names(all_commands, spec.command_name)` 生成命令分布；
-- `missing_required_values` 检查 `required_labels`；
-- `cover_command_names` 检查 `required_command_names`；
-- 覆盖率缺失时包装为 `ReplayFailed(... CoverageFailed ...)`。
-
-`check_parallel_async` 多 case 成功时返回的 `RunReport` 汇总
-`cases_run` 和 `commands_run`。`commands`、`history`、`labels` 和
-`command_distribution` 来自最后一个 case。这个风格与根包 `check` 一致。
-当 `config.cases == 0` 时，它返回空命令、空历史、空标签和空命令分布。
-
-## 失败分层
-
-`AsyncRunFailure` 是外层枚举，用于避免扩大根包 `RunFailure`。
-
-`ReplayFailed` 包装所有可以自然表达为根包 `RunFailure` 的失败：
-
-- `InvalidConfig`
-- `GenerationFailed`
-- `InitFailed`
-- `ReifyFailed`
-- `ExecutionFailed`
-- `BindFailed`
-- `PostconditionFailed`
-- `InvariantBroken`
-- `CleanupFailed`
-- `CoverageFailed`
-
-异步并行专属失败单独建模：
-
-- `LinearizationFailed`：执行都成功，历史不可线性化；
-- `LinearizationBudgetExceeded`：并发操作数超过预算；
-- `BranchEnvironmentMergeFailed`：两个分支的环境增量冲突。
-
-系统已经成功创建后的失败路径会通过 `async_cleanup_after_failure` 执行
-cleanup，并吞掉 cleanup 本身的错误，以免掩盖原始失败。配置错误、生成失败和
-`init_system` 失败发生在没有可清理系统或没有已初始化系统的阶段，不会调用
-cleanup。公开入口的并发预算预检也发生在 `init_system` 前。`linearise_history`
-内部仍保留防御性的 `BudgetExceeded` 返回分支。当前公开入口已经用
-`left.length() + right.length()` 做过同一预算预检，正常不会在系统创建后再次
-触发。如果未来复用线性化函数或历史构造变化导致该分支触发，会按普通失败
-路径执行 cleanup。成功路径上的 cleanup 错误会报告为
-`CleanupFailed`。覆盖率失败发生在成功 cleanup 之后，不会再触发失败路径
-cleanup。
-
-## 当前边界
-
-- 只支持二分支 `ParallelCommands`，未支持 `NParallelCommands`；
-- 并发 suffix 操作预算固定为 6；
-- `check_parallel_async` 当前不执行 shrink；
-- 生成器的并发切分策略是保守启发式，不保证最大化并发覆盖；
-- 线性化搜索是 DFS，没有 memoization；
-- 并发阶段之后没有 tail，合并后的环境没有继续被消费；
-- 真正的交错依赖 MoonBit cooperative async 调度点。没有挂起点的命令会按原
-  子片段执行。
-
-这些边界是有意保守选择。先保证 API 形状、失败上下文和历史语义稳定，再逐步
-扩展更复杂的并发生成、shrink 和多分支搜索。
+一次通过说明模型能够解释这次观察到的历史。哪些调用真正重叠，取决于执行过程中
+任务在哪里让出执行权。若每次调用都一口气执行到底，历史就只有一种允许的顺序。
+要检验某个具体的竞争条件，可以在相关的读写之间安排异步挂起点，再观察历史中
+是否出现了预期的重叠。

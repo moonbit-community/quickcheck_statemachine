@@ -1,9 +1,5 @@
 ///|
-/// Human-readable explanation collected from a failed logical condition.
-///
-/// Preconditions, postconditions, and invariants use `Logic` instead of plain
-/// `Bool` so that a failing command can report which model predicate failed,
-/// much like QSM's annotated counterexamples.
+/// Messages explaining why a condition failed.
 #derive(Eq, Debug)
 pub(all) struct Counterexample {
   messages : Array[String]
@@ -30,12 +26,8 @@ pub extend LogicValue with Eq::{not_equal, equal}
 pub extend LogicValue with Debug::{to_repr}
 
 ///|
-/// Boolean logic tree used by model predicates.
-///
-/// `Logic` is deliberately small: it can be evaluated as a Boolean, but it also
-/// retains predicate names and annotations for counterexample formatting. Use it
-/// for preconditions, postconditions, invariants, and any helper predicate whose
-/// failure should remain visible after shrinking.
+/// A condition that keeps predicate names and annotations. Use these to explain
+/// a failed precondition, postcondition or invariant in a counterexample.
 #derive(Eq, Debug)
 pub(all) enum Logic {
   // Always true.
@@ -44,16 +36,15 @@ pub(all) enum Logic {
   Bot
   // A plain Boolean when no diagnostic name is needed.
   Boolean(Bool)
-  // A named predicate; the name is emitted when `value` is false.
+  // Report the predicate name when the value is false.
   Predicate(name~ : String, value~ : Bool)
   // Both operands must hold. Failure messages from both sides are preserved.
   And(Logic, Logic)
   // At least one operand must hold. If both fail, both explanations are kept.
   Or(Logic, Logic)
-  // Logical implication. Failures identify a false consequent after a true
-  // antecedent.
+  // Fails when the premise holds and the conclusion fails.
   Implies(Logic, Logic)
-  // Negation. A failure means the child predicate unexpectedly held.
+  // Fails when the inner condition holds.
   Not(Logic)
   // Adds context around a child predicate without changing its truth value.
   Annotate(message~ : String, logic~ : Logic)
@@ -112,9 +103,7 @@ pub fn Logic::eval(self : Logic) -> Bool {
 }
 
 ///|
-// Concatenates diagnostic messages while keeping their original left-to-right
-// order. The order matters because it mirrors the structure of the failed
-// predicate in formatted counterexamples.
+// Keep messages in the same left-to-right order as the predicates.
 fn merge_messages(left : Array[String], right : Array[String]) -> Array[String] {
   let messages = left.copy()
   for message in right {
@@ -124,9 +113,7 @@ fn merge_messages(left : Array[String], right : Array[String]) -> Array[String] 
 }
 
 ///|
-// Extracts only the explanations that are relevant to the failing branch.
-// Successful branches intentionally return no messages so counterexamples do
-// not include noise from predicates that already held.
+// Collect messages from the branches that explain the failure.
 fn logic_failure_messages(logic : Logic) -> Array[String] {
   match logic {
     Top => []
@@ -187,25 +174,25 @@ pub fn Logic::check(self : Logic) -> LogicValue {
 }
 
 ///|
-/// Infix-friendly constructor for conjunction.
+/// Requires both conditions to hold.
 pub fn logic_and(left : Logic, right : Logic) -> Logic {
   And(left, right)
 }
 
 ///|
-/// Infix-friendly constructor for disjunction.
+/// Requires at least one condition to hold.
 pub fn logic_or(left : Logic, right : Logic) -> Logic {
   Or(left, right)
 }
 
 ///|
-/// Infix-friendly constructor for implication.
+/// Requires the conclusion whenever the premise holds.
 pub fn logic_implies(left : Logic, right : Logic) -> Logic {
   Implies(left, right)
 }
 
 ///|
-/// Infix-friendly constructor for negation.
+/// Reverses the truth value of a condition.
 pub fn logic_not(logic : Logic) -> Logic {
   Not(logic)
 }

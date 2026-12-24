@@ -1,12 +1,10 @@
 ///|
-/// Errors raised while reifying symbolic commands into concrete commands.
+/// Errors from resolving references or merging bindings.
 #derive(Eq, Debug)
 pub(all) enum EnvError {
-  // A command mentioned a symbolic variable that was never produced by a prior
-  // response, or was removed during shrinking.
+  // The command refers to a variable missing from the environment.
   MissingVar(Var)
-  // Two command streams attempted to bind the same symbolic variable while
-  // merging environments.
+  // Both environments contain the same variable.
   DuplicateVar(Var)
 }
 
@@ -17,14 +15,12 @@ pub extend EnvError with Eq::{not_equal, equal}
 pub extend EnvError with Debug::{to_repr}
 
 ///|
-/// Errors raised while binding a real response back into the execution
-/// environment.
+/// Errors from matching an observed response to a predicted one.
 #derive(Eq, Debug)
 pub(all) enum BindError {
-  // User-defined binding failure, for example when response shapes do not match.
+  // A message from the binding callback, such as an unexpected response type.
   BindMessage(String)
-  // The symbolic response predicted a different number of freshly created
-  // variables than the concrete response can provide.
+  // The number of returned values differs from the number of fresh variables.
   BindVarCountMismatch(expected~ : Int32, actual~ : Int32)
 }
 
@@ -35,11 +31,8 @@ pub extend BindError with Eq::{not_equal, equal}
 pub extend BindError with Debug::{to_repr}
 
 ///|
-/// Runtime map from symbolic variables to concrete values.
-///
-/// During generation, commands only carry `Var`s. During replay, each concrete
-/// response can extend this environment; later commands call `reify_command` to
-/// look up the concrete values corresponding to those variables.
+/// Maps symbolic variables to runtime values. During replay, `bind_response`
+/// records each new value and `reify_command` looks it up for later commands.
 #derive(Debug)
 pub(all) struct Environment[V] {
   bindings : Map[Var, V]
@@ -55,10 +48,8 @@ pub fn[V] Environment::empty() -> Environment[V] {
 }
 
 ///|
-/// Returns a copy of the environment with one additional binding.
-///
-/// This helper is intentionally permissive and overwrites an existing binding.
-/// Use `merge` when duplicate detection is part of the operation contract.
+/// Returns a copy with the binding added or replaced. Use `merge` to detect
+/// duplicates.
 pub fn[V] Environment::insert(
   self : Environment[V],
   variable : Var,
@@ -70,7 +61,7 @@ pub fn[V] Environment::insert(
 }
 
 ///|
-/// Looks up a concrete value or reports a state-machine reification error.
+/// Looks up a variable and reports an error if it is missing.
 pub fn[V] Environment::lookup(
   self : Environment[V],
   variable : Var,
@@ -82,7 +73,7 @@ pub fn[V] Environment::lookup(
 }
 
 ///|
-/// Looks up a concrete value without constructing an `EnvError`.
+/// Returns `None` for an unbound variable.
 pub fn[V] Environment::get(self : Environment[V], variable : Var) -> V? {
   self.bindings.get(variable)
 }
@@ -94,11 +85,7 @@ pub fn[V] Environment::contains(self : Environment[V], variable : Var) -> Bool {
 }
 
 ///|
-/// Combines two environments when their symbolic-variable domains are disjoint.
-///
-/// This is useful for future parallel checking, where independent command
-/// branches may produce bindings that must be joined before a later command can
-/// be reified.
+/// Combines two environments. A variable present in both causes an error.
 pub fn[V] Environment::merge(
   self : Environment[V],
   other : Environment[V],

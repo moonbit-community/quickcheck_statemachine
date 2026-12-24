@@ -1,9 +1,7 @@
 ///|
-/// Async-only failures for true parallel replay.
-///
-/// Synchronous replay failures stay in `RunFailure` and are wrapped in
-/// `ReplayFailed`. Linearization, search budget, and branch merge failures are
-/// represented here so the existing synchronous public enum remains unchanged.
+/// Failures from async replay. `ReplayFailed` wraps a synchronous `RunFailure`.
+/// Separate variants describe conflicting bindings, the search limit and
+/// histories that violate the model.
 #derive(Eq, Debug)
 pub(all) enum AsyncRunFailure[MSym, MCon, CSym, CCon, RSym, RCon] {
   ReplayFailed(

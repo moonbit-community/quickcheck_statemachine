@@ -1,9 +1,6 @@
 ///|
-// Logic diagnostics:
-// QSM-style preconditions and postconditions are not plain booleans; they carry
-// counterexample information so a failing command can explain which model
-// predicate broke. This test checks that annotations survive through a compound
-// predicate and are reported on failure.
+// A failed compound condition should retain the annotation on the failing
+// predicate.
 test "logic reports annotated counterexamples" {
   let logic = @quickcheck_statemachine.logic_and(
     @quickcheck_statemachine.Logic::top(),

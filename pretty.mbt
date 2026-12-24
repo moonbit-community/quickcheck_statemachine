@@ -1,8 +1,5 @@
 ///|
-/// Formats a symbolic command program for display in a counterexample.
-///
-/// This deliberately prints the symbolic command and its mocked symbolic
-/// response, because that is the stable program users can save and replay.
+/// Prints each step with its index, symbolic command and predicted response.
 pub fn[CSym : @debug.Debug, RSym : @debug.Debug] format_commands(
   commands : Commands[CSym, RSym],
 ) -> String {
@@ -37,11 +34,7 @@ pub fn format_counterexample(counterexample : Counterexample) -> String {
 }
 
 ///|
-/// Default failure formatter.
-///
-/// The failure type already stores the generated program, concrete history,
-/// model state, and shrink statistics. This helper keeps formatting simple and
-/// lets callers replace it with domain-specific pretty printing later.
+/// Formats the full failure using its `Debug` representation.
 pub fn[
   MSym : @debug.Debug,
   MCon : @debug.Debug,
@@ -56,10 +49,7 @@ pub fn[
 }
 
 ///|
-/// Encodes a command program with a caller-provided serializer.
-///
-/// The library does not prescribe a wire format because user command and
-/// response types are application-specific.
+/// Serializes a program using the supplied encoder.
 pub fn[CSym, RSym] save_commands(
   commands : Commands[CSym, RSym],
   encode : (Commands[CSym, RSym]) -> String,
@@ -77,11 +67,8 @@ pub fn[CSym, RSym] load_commands(
 }
 
 ///|
-/// Decodes and replays a saved symbolic command program.
-///
-/// This is the MoonBit equivalent of rerunning a minimized QSM counterexample:
-/// generation is skipped, but reification, execution, postconditions, binding,
-/// invariants, labels, and cleanup still run normally.
+/// Decodes a saved program and runs it through `replay`. A decoding error
+/// becomes `InvalidConfig`.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_saved_commands(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   input : String,

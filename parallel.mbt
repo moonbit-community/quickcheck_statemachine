@@ -1,11 +1,7 @@
 ///|
-/// A two-branch parallel command program.
-///
-/// The `prefix` is executed first to set up shared state. `left` and `right`
-/// represent commands that should be considered concurrent. The current runner
-/// linearizes them deterministically; the shape is kept explicit so a future
-/// implementation can replace that with real concurrent execution and
-/// linearizability search.
+/// A shared setup sequence followed by two branches. The synchronous runner
+/// plays them in order. The native `async_parallel` runner runs the branches
+/// concurrently.
 #derive(Eq, Debug)
 pub(all) struct ParallelCommands[CSym, RSym] {
   prefix : Commands[CSym, RSym]
@@ -20,10 +16,7 @@ pub extend ParallelCommands with Eq::{not_equal, equal}
 pub extend ParallelCommands with Debug::{to_repr}
 
 ///|
-/// Generalized representation for more than two parallel suffixes.
-///
-/// This mirrors the structure described by QSM: a sequential prefix followed by
-/// one or more groups of commands whose operations may overlap.
+/// A shared setup sequence followed by an array of branches.
 #derive(Eq, Debug)
 pub(all) struct NParallelCommands[CSym, RSym] {
   prefix : Commands[CSym, RSym]
@@ -51,12 +44,8 @@ fn[CSym, RSym] take_commands(
 }
 
 ///|
-/// Generates a sequential program and splits it into prefix, left, and right.
-///
-/// QSM's parallel property generates commands from one symbolic model and then
-/// runs a prefix before exploring concurrent suffixes. This helper preserves the
-/// same command-program shape even though execution is currently reduced to a
-/// deterministic linearization.
+/// Uses the first half of a generated program as the prefix. Splits the rest
+/// between the branches, giving the right branch any extra command.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] generate_parallel_commands(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   config~ : RunConfig = RunConfig::default(),
@@ -78,11 +67,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] generate_parallel_commands(
 }
 
 ///|
-/// Produces the sequential order currently used to replay a parallel program.
-///
-/// A complete linearizability checker would search all histories that respect
-/// invocation/response ordering. Until that exists, this function makes the
-/// chosen order explicit and testable.
+/// Concatenates `prefix`, `left` and `right` in that order.
 pub fn[CSym, RSym] linearise(
   commands : ParallelCommands[CSym, RSym],
 ) -> Commands[CSym, RSym]? {
@@ -95,11 +80,9 @@ pub fn[CSym, RSym] linearise(
 }
 
 ///|
-/// Runs a parallel-shaped program through the current linearization path.
-///
-/// This gives users a stable API for parallel properties while the internal
-/// implementation remains conservative. Any future concurrent runner can keep
-/// this entry point and strengthen the semantics behind it.
+/// Replays the prefix, left branch and right branch sequentially. Use
+/// `run_parallel_commands_async` in `async_parallel` to check overlapping
+/// calls.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] run_parallel_commands(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   commands : ParallelCommands[CSym, RSym],

@@ -1,32 +1,20 @@
 # async_parallel
 
-`moonbit-community/quickcheck_statemachine/async_parallel` is the async
-parallel testing entry point for `quickcheck_statemachine`. It keeps the model,
-generation, reference binding, and coverage interfaces from the synchronous
-state machine API. Callbacks that interact with the system under test use async
-forms. Use it to test stateful programs whose operations may interleave at
-`@async` scheduling points.
+Use `moonbit-community/quickcheck_statemachine/async_parallel` to check
+whether overlapping calls on a shared system behave like some valid sequence
+of calls. This property is called *linearizability*. It can catch races in
+async queues, caches and other shared resources.
 
-This package is useful for testing:
+The package targets native MoonBit. Run its tests with `moon test --target native`.
 
-- shared mutable systems such as async queues, connection pools, caches,
-  database clients, and file system wrappers;
-- races that only appear when two operations run concurrently;
-- existing synchronous `StateMachine` specifications that need to move to an
-  async runner;
-- scenarios that need to record the real invocation/response history and check
-  whether that history is linearizable.
+## A counter with two overlapping calls
 
-The package's `moon.pkg` declares `supported_targets = "native"`. Tests that
-use these APIs should also run under the native target.
+Start at zero. The left branch increments the counter while the right branch
+reads it. If the calls overlap, the read can return either 0 or 1. If the
+increment finishes before the read starts, only 1 is valid.
 
-## Quick Example
-
-The following example manually builds a `ParallelCommands` value. It has no
-prefix. The left branch increments a counter once, and the right branch reads
-the counter. `run_command` calls `@async.pause()`, so the two branches may
-interleave during execution. The runner records the real history and checks
-whether that history has a valid sequential explanation.
+The example uses an empty setup sequence and calls `@async.pause()` in each
+operation to give the other branch a chance to run.
 
 ```mbt check
 ///|
@@ -153,117 +141,69 @@ async test "README async parallel smoke test" {
 }
 ```
 
-## Core Concepts
+## Choosing a runner
+
+| Function | When to use it |
+| --- | --- |
+| `run_parallel_commands_async(spec, commands, config?)` | Run one hand-written or saved `ParallelCommands` case. |
+| `check_parallel_async(spec, config?)` | Generate up to `config.cases` cases and inspect the first failure. |
+| `assert_check_parallel_async(spec, config?)` | Return the report or fail the test with the failure's debug representation. |
+
+Call these functions from an `async fn` or `async test`. The assertion helper
+requires `Debug` for the model, command and response types.
+
+To reuse a synchronous model, call `AsyncStateMachine::from_sync(spec)`.
+MoonBit schedules tasks cooperatively, so a synchronous command runs as
+one atomic step. To exercise a race within a command, use `AsyncStateMachine::new`
+and let `run_command` yield at the point of interest through async I/O or
+`@async.pause()`.
+
+## Defining the state machine
 
 `AsyncStateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S]` uses the same
-type parameters as the synchronous `StateMachine`:
+type parameters as the root package's `StateMachine`.
 
-- `MSym` is the pure symbolic model used during generation;
-- `MCon` is the pure concrete model used during execution;
-- `CSym` is the generated symbolic command;
-- `CCon` is the real command executed after reification with the environment;
-- `RSym` is the symbolic response predicted by `mock`;
-- `RCon` is the real response returned by the system under test;
-- `V` is the type of real values that symbolic variables are eventually bound
-  to;
-- `S` is the system under test, created once per test case.
+| Role | Generation | Execution |
+| --- | --- | --- |
+| Model | `MSym` | `MCon` |
+| Command | `CSym` | `CCon` |
+| Response | `RSym` | `RCon` |
 
-The symbolic and concrete models may use the same type or different types. The
-same is true for commands and responses. `CSym` and `CCon` often differ when a
-command contains `Ref::Symbolic(var)`, handles, temporary ids, or other values
-that need runtime substitution.
+The counter uses the same types in both stages. A file system might use
+a symbolic variable during generation and a file handle during execution.
+`V` is the type of the value bound to a variable. `S` is the system shared
+by both branches in one case.
 
-## Constructing AsyncStateMachine
+### Required callbacks
 
-When using `AsyncStateMachine::new`, the required callbacks describe one full
-state machine path:
+- Start generation with `init_symbolic_model`. Given the model, size and
+  random state, `generator` proposes a command or returns `None` to finish.
+  `mock` predicts its response and `transition_symbolic` advances the model.
+- Create the system with `init_system` and start the model with
+  `init_concrete_model`. For each call, `reify_command` resolves variables
+  through `Environment[V]`, `run_command` acts on the system and
+  `bind_response` records the returned values.
+- Use `transition_concrete` to compute the next model from the current state,
+  command and observed response. The search can try several orders for the
+  same calls, so each transition must leave the previous model intact.
 
-- `init_symbolic_model`: the initial model before commands are generated;
-- `init_concrete_model`: the initial model before commands are replayed;
-- `init_system`: creates the system under test, once per case;
-- `generator`: generates the next symbolic command from the symbolic model,
-  size, and random state; return `None` to end the program normally;
-- `mock`: predicts the response without executing the real system, and uses
-  `GenSym::fresh` to create new `Var`s when needed;
-- `transition_symbolic`: advances the generation model from the symbolic command
-  and symbolic response;
-- `transition_concrete`: advances the execution model from the real command and
-  real response;
-- `reify_command`: uses `Environment[V]` to replace symbolic variables in a
-  command with real values;
-- `run_command`: executes the real command asynchronously;
-- `bind_response`: binds values from the real response back to variables
-  predicted by `mock`.
+Only `init_system`, `run_command` and the optional `cleanup` are async.
+Keep the model and its checks deterministic.
 
-Only `init_system`, `run_command`, and `cleanup` are async callbacks.
-`generator`, `mock`, model transitions, preconditions, postconditions, variable
-binding, and invariants should still be pure, deterministic, and fast. MoonBit
-has no `await` keyword. A function or test that calls async functions should be
-declared as `async fn` or `async test`.
+### Optional callbacks
 
-The optional callbacks have permissive defaults:
+`precondition` decides which commands generation accepts. `postcondition`
+checks a response against the state before the call. `invariant` checks
+the state after the transition. All three default to true.
 
-- `precondition`, `postcondition`, and `invariant` always hold by default;
-- `response_vars` returns no new variables by default;
-- `shrinker` produces no shrink candidates by default;
-- `remap_command` leaves commands unchanged by default;
-- `cleanup` does nothing by default;
-- `command_name` returns `"command"` by default;
-- `label` produces no coverage labels by default.
+By default, `command_name` returns `"command"`, `label`, `response_vars` and
+`shrinker` return empty arrays, `remap_command` keeps the original command,
+and `cleanup` does nothing. The async runner keeps the original failing
+program, with `shrinks` and `shrink_rounds` both set to zero.
 
-If commands refer to variables introduced by earlier responses, you usually
-need to implement `response_vars`, `reify_command`, and `bind_response`. If you
-support shrinking or parallel splitting, you also need a correct
-`remap_command`.
+## How the runner splits a program
 
-## Entry Points
-
-`run_parallel_commands_async(spec, commands, config?)`
-
-Runs an already-built `ParallelCommands` value. Use it to replay regression
-cases, minimized counterexamples, or manually constructed interleavings. The
-execution order is:
-
-1. execute `commands.prefix` sequentially;
-2. run `commands.left` and `commands.right` concurrently on the same `S`, using
-   two async tasks;
-3. merge the environment deltas produced by the two branches;
-4. check the invocation/response history from the concurrent branches for
-   linearizability;
-5. call `cleanup`, then produce a `RunReport` or return an `AsyncRunFailure`.
-
-`check_parallel_async(spec, config?)`
-
-Generates and runs multiple sets of parallel commands according to
-`config.cases`. Each case uses `config.seed + case_index` as its seed. On
-success, it returns the commands, history, and labels from the last case, while
-`cases_run` and `commands_run` summarize all cases.
-
-The current async parallel runner does not shrink failing cases. `shrinks` and
-`shrink_rounds` in failures are always `0`. `shrinker` remains part of the
-specification to keep the shape aligned with the synchronous API and to leave
-room for async parallel shrinking in the future.
-
-`assert_check_parallel_async(spec, config?)`
-
-This is a test convenience wrapper around `check_parallel_async`. It returns
-`RunReport` on success and calls `fail` on failure. Because the failure message
-uses `@debug.to_string`, the model, command, and response types need to
-implement `Debug`.
-
-`AsyncStateMachine::from_sync(spec)`
-
-Lifts a synchronous `StateMachine` into an async specification. This entry point
-is useful when reusing an existing model. MoonBit async scheduling is
-cooperative. If the synchronous `run_command` has no suspension point, commands
-from the two branches still execute as atomic fragments in practice and do not
-automatically create real interleavings. To test real races, `run_command`
-should call async I/O, `@async.pause()`, or another async operation that yields
-execution.
-
-## ParallelCommands Semantics
-
-`ParallelCommands` comes from the root package and has this shape:
+The root package defines `ParallelCommands` with three fields.
 
 ```text
 prefix : Commands[CSym, RSym]
@@ -271,106 +211,65 @@ left   : Commands[CSym, RSym]
 right  : Commands[CSym, RSym]
 ```
 
-`prefix` is the setup phase and is executed strictly in sequence. `left` and
-`right` are concurrent suffixes. The runner assigns a stable `Pid` to each
-command: prefix commands start at `0`, left commands follow the prefix, and
-right commands follow the left branch. The history records `Invocation`,
-`Response`, and, when execution raises, `Exception`.
+The runner executes `prefix` in order, then runs `left` and `right` as
+separate tasks on the same system. Each task runs its own commands in order.
+Replaying a program preserves the branches. Scheduling can vary between runs.
 
-In generation mode, the package first generates a sequential command sequence.
-It then takes the first half as the prefix, chooses up to 6 commands from the
-remaining sequence as the concurrent chunk, and splits that chunk evenly into
-left and right. A command may enter the concurrent chunk only when:
+For generated cases, `config.max_commands` limits the initial sequential
+program. The first half becomes the prefix. The generator then takes up to
+six consecutive commands and splits them evenly between branches, giving
+the right branch any extra command.
 
-- it can be remapped under the variable scope already provided by the prefix;
-- every permutation of the concurrent chunk satisfies `precondition`;
-- the number of response variables produced by `mock` is the same under every
-  permutation as in the original recorded command;
-- the command does not depend on variables newly produced by another command in
-  the same chunk.
+Each addition must pass two checks. First, `remap_command` must accept every
+command using just the variables from the prefix. Second, in every permutation,
+each command must satisfy its precondition and `mock` must introduce the
+recorded number of variables. At the first rejected addition the generator
+stops and drops the remaining commands.
 
-Manually constructed `ParallelCommands` values should follow the same
-constraints. In particular, one branch cannot read a variable created by the
-other branch, because both branches start from a copy of the environment at the
-end of the prefix.
+## Sharing references
 
-## Linearization Check
+For a command that creates a resource, allocate a variable with `GenSym::fresh`
+in `mock`. List new variables in the same order in `response_vars` and bind
+each to its actual value in `bind_response`. Implement `remap_command` to
+return `None` when a referenced variable is missing from the supplied scope.
 
-After both concurrent branches complete, the runner checks whether the history
-can be linearized. It does not pin the order to the real completion order. The
-linearization search:
+Put a resource in the prefix if both branches need it. Each branch starts
+with a copy of the prefix environment and sees its own new bindings. A lookup
+that depends on the other branch's new variable can fail with
+`ReplayFailed(... ReifyFailed ...)`.
 
-- preserves real-time order: if one operation's response appears before another
-  operation's invocation, the second operation cannot be ordered before the
-  first;
-- applies `postcondition`, `transition_concrete`, and `invariant` to each
-  candidate operation in order;
-- succeeds as soon as it finds one complete valid order;
-- returns `LinearizationFailed` if every possible order fails, with `logic`
-  containing the aggregated failure explanation.
+After both branches finish, the runner merges only bindings for variables
+absent from the prefix. If both branches introduce the same variable, the
+merge returns `BranchEnvironmentMergeFailed`. Use fresh names in
+`bind_response` because the merge skips updates to prefix variables.
 
-To avoid unbounded factorial search, the concurrent suffix may contain at most
-6 operations. If a manually supplied value contains more operations,
-`run_parallel_commands_async` returns `LinearizationBudgetExceeded` before
-calling `init_system`.
+## Reading the history
 
-## Environment And Variable Binding
+The runner numbers calls from zero in prefix, left, right order. Use the
+`Pid` to pair an `Invocation` with its `Response` or `Exception`. The order
+of events in `history` tells you which calls actually overlapped.
 
-`Environment[V]` stores `Var -> V` bindings. The prefix executes sequentially
-and keeps updating one base environment. When the concurrent phase starts, left
-and right each receive a copy of that base environment. New variables produced
-during a branch exist only in that branch's environment. After both branches
-finish, the runner computes each branch's delta relative to the base environment
-and merges the deltas:
+For each possible sequential order, the checker preserves real-time order.
+A call that finished before another began comes first. Overlapping calls
+can go in either order. The checker tests each response against the model,
+advances the model and checks the invariant. It stops at the first complete
+order that passes.
 
-- if the branches bind different new variables, the merge succeeds;
-- if a branch binds an existing variable again, or if both branches bind the
-  same new variable, the merge fails with `BranchEnvironmentMergeFailed`;
-- if one branch needs to read a variable created by the other branch, reification
-  fails because the variable is missing, and the failure is wrapped as
-  `ReplayFailed(... ReifyFailed ...)`.
+## Diagnosing failures
 
-`mock` and `response_vars` must agree. If `mock` predicts some number of
-variables, `response_vars` must return those variables in the same order.
-`bind_response` inserts values from the real response into the environment.
+| `AsyncRunFailure` variant | What to inspect |
+| --- | --- |
+| `LinearizationFailed` | Compare `history` with `logic` to see why every allowed order failed. |
+| `LinearizationBudgetExceeded` | Count `left` and `right` together. The runner rejects more than six calls before `init_system` because the number of possible orders grows factorially. |
+| `BranchEnvironmentMergeFailed` | Look for a variable introduced by both branches. |
+| `ReplayFailed` | Inspect the wrapped `RunFailure` for configuration, generation, execution, cleanup or coverage errors. |
 
-## Failure Types
+Save `parallel_commands` to reproduce the branch layout. It can be `None`
+for configuration or generation errors. A successful run that raises during
+cleanup reports `CleanupFailed`. If execution already failed, that error
+takes precedence. After successful cleanup, missing `required_labels` or
+`required_command_names` produce `CoverageFailed`.
 
-`AsyncRunFailure` contains async-parallel-specific failures and also reuses the
-root package's `RunFailure`:
-
-- `ReplayFailed(parallel_commands?, failure)`: ordinary generation,
-  initialization, prefix execution, branch execution, reification, binding,
-  cleanup, coverage, and related failures. `failure` is the root package
-  `RunFailure`. `parallel_commands` may be `None` when the failure happens
-  during generation or configuration validation;
-- `LinearizationFailed(...)`: the real concurrent history cannot be explained by
-  any valid sequential order;
-- `LinearizationBudgetExceeded(...)`: the concurrent suffix contains more
-  operations than the current linearization budget allows;
-- `BranchEnvironmentMergeFailed(...)`: the left/right environment deltas cannot
-  be merged.
-
-When investigating a failure, check `history` first. It tells you when each
-command was invoked, when it returned, and whether an exception happened during
-real execution.
-
-## Notes
-
-- `run_command` must describe the real system behavior. Do not update the model
-  there. The model should only be updated through `transition_concrete`.
-- `postcondition` receives the model from before the current command executes.
-  Use `invariant` for global constraints that describe the state after
-  execution.
-- `cleanup` errors on the success path return
-  `ReplayFailed(... CleanupFailed ...)`. Cleanup errors on the failure path are
-  ignored so they do not hide the original failure.
-- Coverage checks run after semantic checks and successful cleanup. Missing
-  `required_labels` or `required_command_names` returns
-  `ReplayFailed(... CoverageFailed ...)`.
-- `config.max_commands` controls the maximum generated sequential command
-  count. The concurrent linearization budget is separately fixed at 6 suffix
-  operations.
-- Exposing concurrent bugs requires the operations under test to really yield
-  execution. Pure synchronous computation wrapped by the async runner usually
-  still executes as atomic fragments under task scheduling.
+Generated cases use `config.seed + case_index`. In a successful `RunReport`,
+`cases_run` and `commands_run` cover the whole run. The flattened commands,
+history, labels and command distribution describe the last case.

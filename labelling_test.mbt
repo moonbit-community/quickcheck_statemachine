@@ -1,9 +1,5 @@
 ///|
-// Labelling coverage:
-// The file-system article uses labels to audit whether generated programs cover
-// semantically important scenarios. This helper-level test checks that duplicate
-// labels are collapsed and that missing required command names are reported as
-// coverage diagnostics.
+// Repeated labels count once. Report each missing command name.
 test "labelling helpers collect coverage diagnostics" {
   let labels = @quickcheck_statemachine.collect_labels(["a", "b", "a"])
   assert_eq(labels.length(), 2)

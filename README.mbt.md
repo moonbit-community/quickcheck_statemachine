@@ -1,29 +1,27 @@
 # moonbit-community/quickcheck_statemachine
 
-`quickcheck_statemachine` is a MoonBit library for testing stateful programs
-with model-based properties. A test generates a whole program of commands,
-executes it against a mutable system, and checks every response against a pure
-model.
+A queue can pass a test for every individual operation and still report the
+wrong size when its write index wraps around. With `quickcheck_statemachine`,
+you describe the expected behavior in a MoonBit model. The library generates
+sequences of operations, checks the system's responses against the model and
+tries to shorten a failing sequence.
 
-This library is useful when:
+For a small working example, see the [counter test](counter_test.mbt).
+The walkthrough below shows how to test operations that depend on values
+returned by earlier calls.
 
-- valid operations depend on earlier operations;
-- a bug only appears after a sequence of commands;
-- the implementation has handles, ids, files, queues, counters, or other mutable
-  state that is awkward to test with single examples.
+## Testing mutable references
 
-## Example: Mutable References
+Suppose you create a reference, write `5` and read it back. The read should
+return `5`. We'll introduce a bug that makes it return `6` and see how the
+library finds those three steps in a longer program.
 
-As a first example, consider a tiny mutable-reference system. A program can
-create a reference, read it, write it, and increment it. The implementation below
-also has an optional logic bug: writing a value in `5..=10` stores `value + 1`
-for that write.
+### Commands and responses
 
-### Commands And Responses
-
-Generated programs cannot contain real references before execution starts.
-Commands use `Ref[RefId]`: symbolic references during generation, and concrete
-references when the program is executed.
+A program can create, read, write or increment a reference. The generator
+needs a way to say "read the reference from step 0" before the system has
+assigned it an ID. We use `Ref[RefId]` for both the symbolic name in the
+generated program and the concrete ID used at runtime.
 
 ```mbt check
 ///|
@@ -51,14 +49,13 @@ enum Response {
 }
 ```
 
-`Create` returns a reference. Its response may introduce a new symbolic
-variable. Later commands can mention that variable. During execution it will be
-looked up in the environment and replaced by the concrete `RefId`.
+When `Create` returns `Created`, the runner records the ID under the symbolic
+name. Later commands can look up that ID in the execution environment.
 
-### The System Under Test
+### The system under test
 
-The implementation stores references in a mutable array. The `Bug` parameter is
-there only to demonstrate that the property can find a bad implementation.
+Each entry in the array holds an ID and its current value. The `Bug` parameter
+lets us run the same tests against two versions of the write operation.
 
 ```mbt check
 ///|
@@ -83,8 +80,7 @@ struct ReferenceSystem {
 }
 ```
 
-The helper functions are ordinary system operations. They only deal with
-concrete ids.
+These helpers extract a concrete ID, find its value and update the array.
 
 ```mbt check
 ///|
@@ -117,8 +113,10 @@ fn system_update(system : ReferenceSystem, id : Int32, value : Int32) -> Unit {
 }
 ```
 
-`semantics` is the real command interpreter. In a larger test this is where you
-would call a database, file system, service, or mutable data structure.
+`semantics` runs a command on the system. With `LogicBug` enabled, writing
+any value from `5` through `10` stores one more than the caller supplied.
+Both versions acknowledge the write with `Written`, so we need a later read
+to see the difference.
 
 ```mbt check
 ///|
@@ -171,10 +169,9 @@ fn semantics(
 }
 ```
 
-### The Model
+### The model
 
-The model is pure data. It says which references exist and what value each
-reference should contain.
+The model tracks the value each reference should hold. It starts empty.
 
 ```mbt check
 ///|
@@ -196,8 +193,8 @@ fn model_empty() -> Model {
 }
 ```
 
-The model helpers are deliberately simple. They are not the implementation under
-test; they are the specification used to check it.
+`model_update` copies the entries before changing them. That keeps the old
+state available for checking the response.
 
 ```mbt check
 ///|
@@ -240,11 +237,10 @@ fn model_update(
 }
 ```
 
-### Preconditions And Transitions
+### Which commands are valid?
 
-The precondition is the client contract. `Create` is always valid. Reads,
-writes, and increments are valid only for references that are already present in
-the model.
+`Create` is always valid. Every other command needs a reference that the
+model already knows about.
 
 ```mbt check
 ///|
@@ -261,8 +257,11 @@ fn precondition(
 }
 ```
 
-The transition function advances the pure model. It is used during symbolic
-program generation and concrete execution checking.
+### How commands change the model
+
+`transition` sets a new reference to zero, stores the requested value on a
+write and adds one on an increment. We use the same rules during generation
+and replay.
 
 ```mbt check
 ///|
@@ -281,11 +280,11 @@ fn transition(model : Model, command : Command, response : Response) -> Model {
 }
 ```
 
-### Postconditions
+### Checking responses
 
-Postconditions compare the concrete system response with the model. A `Read`
-must return the current modeled value. A `Create` must create a reference whose
-initial modeled value is zero.
+`postcondition` receives the model from just before the call. For a read,
+compare the returned value with that model. For creation, check that the
+transition gives the new reference an initial value of zero.
 
 ```mbt check
 ///|
@@ -314,11 +313,11 @@ fn postcondition(
 }
 ```
 
-### Generation And Shrinking
+### Generating and shrinking commands
 
-The generator creates commands from the current symbolic model. If there are no
-references yet, it must create one first. Once references exist, it can generate
-any valid operation over one of them.
+Start with `Create`. Once the model has a reference, choose among all four
+operations. Writes use values from 0 through 15, including both boundaries
+of the buggy range.
 
 ```mbt check
 ///|
@@ -351,8 +350,8 @@ fn generator(
 }
 ```
 
-The shrinker tries smaller writes. The library also performs dependency-aware
-command deletion and remaps symbolic variables when possible.
+The library tries deleting commands, then asks `shrinker` for simpler
+versions of individual commands. Here a write can try zero or half its value.
 
 ```mbt check
 ///|
@@ -369,11 +368,11 @@ fn shrinker(_model : Model, command : Command) -> Array[Command] {
 }
 ```
 
-### Symbolic Responses
+### Predicting responses
 
-`mock` predicts symbolic responses during generation and shrinking. For `Create`
-it allocates a fresh symbolic variable. For `Read` it returns the value from the
-model. For `Write` and `Increment` it can return simple acknowledgements.
+`mock` gives the generator a response to use when advancing the model.
+Only `Create` introduces a variable. `response_vars` lists it so the
+shrinker can track which commands depend on it.
 
 ```mbt check
 ///|
@@ -406,8 +405,10 @@ fn response_vars(response : Response) -> Array[@quickcheck_statemachine.Var] {
 }
 ```
 
-Before execution, symbolic references must be reified into concrete references
-using the environment built from earlier responses.
+### Resolving references during replay
+
+Before each call, `reify_command` looks up the concrete ID for each symbolic
+reference. A missing binding produces an `EnvError`.
 
 ```mbt check
 ///|
@@ -454,8 +455,8 @@ fn reify_command(
 }
 ```
 
-After execution, a symbolic `Created` response must be bound to the concrete
-reference returned by the system.
+After a successful `Create`, `bind_response` pairs the variable from `mock`
+with the ID that the system returned.
 
 ```mbt check
 ///|
@@ -476,9 +477,11 @@ fn bind_response(
 }
 ```
 
-When shrinking removes commands, references may need to be rewritten. Returning
-`None` means a candidate command is no longer valid because it depends on a
-reference that disappeared.
+### Keeping references valid during shrinking
+
+Deleting a `Create` can change the names of later references. `scope` maps
+each surviving name to its new variable. Return `None` if a command needs
+a deleted reference so the shrinker can discard that candidate.
 
 ```mbt check
 ///|
@@ -522,11 +525,10 @@ fn remap_command(
 }
 ```
 
-### Assembling The State Machine
+### Building the state machine
 
-All callbacks are packed into a `StateMachine`. The optional `script` parameter
-below is just a test convenience: it lets the examples run a fixed command
-program.
+Give each operation a name for the coverage report. The examples use a
+short run configuration so we can inspect individual cases.
 
 ```mbt check
 ///|
@@ -560,6 +562,9 @@ fn config(
   }
 }
 ```
+
+`sm` connects the callbacks to `StateMachine::new`. Pass `script` to run a
+fixed sequence or omit it to generate random commands.
 
 ```mbt check
 ///|
@@ -614,9 +619,10 @@ fn sm(
 }
 ```
 
-### Running The Property
+### Running the property
 
-With the faithful implementation, the command program below passes.
+First, write `4`, increment it and read it back. `assert_check` fails the
+test if any step disagrees with the model.
 
 ```mbt check
 ///|
@@ -638,9 +644,9 @@ test "sequential property passes without the bug" {
 }
 ```
 
-With the logic bug enabled, the same machinery finds a small counterexample:
-create a reference, write `5`, then read it. The implementation returns `6`,
-and the model expects `5`.
+Now enable `LogicBug` and use `check` to inspect the failure. With seed 37,
+the shrinker finds a three-command example. The read at index 2 returns `6`
+where the model expects `5`.
 
 ```mbt check
 ///|
@@ -670,10 +676,11 @@ test "random generation shrinks the logic bug" {
 }
 ```
 
-The returned failure carries the minimized symbolic command program, the
-concrete invocation/response history, and the failed logical predicate. The
-formatting helpers are intentionally small so a test suite can print or save the
-parts that are useful for its domain.
+### Reading a failure
+
+Compare the last lines of `format_commands` and `format_history` below.
+The first shows the predicted read, the second shows the actual response.
+`format_counterexample` identifies the predicate that failed.
 
 ```mbt check
 ///|
@@ -716,90 +723,41 @@ test "diagnostics expose commands history and predicate names" {
 }
 ```
 
-## How It Works
+## Running your own tests
 
-A state-machine test has these pieces:
+- Use `check` to generate cases or `assert_check` to fail a test on the
+  first error. Case seeds start at `config.seed` and increase by one.
+- Use `run_commands`, `replay` or `assert_replay` for a fixed program.
+  These run the supplied commands as written. To store a regression case,
+  encode the symbolic commands with `save_commands` and pass your decoder
+  to `run_saved_commands`.
+- Use `generate_parallel_commands` to split a generated sequence into
+  `ParallelCommands`. The synchronous `run_parallel_commands` runs
+  `prefix`, `left` and `right` in that order. For overlapping calls and
+  linearizability checks, see the native [async runner](async_parallel/README.mbt.md).
 
-- `Command`: operations that can be generated.
-- `Response`: observable results returned by the system.
-- `Model`: a pure description of what should be true after each command.
-- `precondition`: when a generated command is valid.
-- `transition`: how the model changes after a command and response.
-- `postcondition`: what must hold after running a command.
-- `generator` and `shrinker`: how command programs are generated and minimized.
-- `mock`: symbolic responses used during generation and shrinking.
-- `reify_command` and `bind_response`: how symbolic references become concrete
-  values during execution.
-- `run_command`: the real implementation under test.
+### Generation and replay
 
-The sequential property first builds a complete symbolic command program:
+Generation starts with the symbolic model. For each step, the generator can
+return `None` to finish or propose a command. If `precondition` rejects
+`max_tries` proposals at one step, generation reports `Deadlock`. Each
+accepted command advances the model using its `mock` response until the
+program reaches `max_commands` or the generator stops.
 
-1. Start with the initial symbolic model and a fresh symbolic-variable supply.
-2. Ask the generator for a command and keep retrying until the precondition
-   accepts it, or the retry budget is exhausted.
-3. Ask `mock` for the symbolic response and record any variables introduced by
-   that response.
-4. Advance the symbolic model with the symbolic transition.
-5. Repeat until `max_commands` is reached or the generator stops.
+Replay starts with a fresh system, concrete model and empty environment.
+The runner resolves references, records each invocation and response, checks
+the postcondition and binds new values. It checks `invariant` on the next
+state and collects labels. After cleanup, it checks `required_labels` and
+`required_command_names` for that case.
 
-The generated program is then replayed against the concrete system:
+With `shrink` enabled, `check` tries shorter programs after a replay error.
+It validates dependencies and preconditions before rerunning each candidate.
+Coverage failures keep the full sequence so you can see which scenarios ran.
 
-1. Start with the initial concrete model, initial system, empty environment, and
-   empty history.
-2. Reify symbolic references into concrete references using the environment.
-3. Execute the command against the system and record invocation/response
-   history.
-4. Check the postcondition against the pre-state model and observed response.
-5. Bind any new concrete references returned by the response.
-6. Advance the concrete model, check the invariant, and collect labels.
-7. After the program finishes, run cleanup and coverage checks.
+## More examples
 
-When `check` finds a semantic failure and `shrink` is enabled, it shrinks the
-generated command program and reports a smaller counterexample. Direct
-`run_commands` and `replay` calls execute the supplied program as-is.
-
-## More Examples
-
-The repository contains smaller focused examples:
-
-- [counter](counter_test.mbt) shows the smallest counter-style state machine.
-- [queue](queue_test.mbt) checks a mutable circular queue against a pure FIFO model.
-- [filesystem](filesystem_test.mbt) shows symbolic handles and label coverage diagnostics.
-- [jug](jug_test.mbt) uses a state machine as a search problem for the water-jug
-  puzzle.
-
-Replay is exposed through `replay`, `assert_replay`, and `run_saved_commands`;
-the examples in this README use scripted generation with `assert_check`.
-
-This MoonBit package currently exposes `generate_parallel_commands`,
-`ParallelCommands`, and `run_parallel_commands`. The current runner
-deterministically linearises commands as `prefix`, then `left`, then `right`.
-The root package is not a concurrent linearizability checker.
-
-Async parallel checking is available from the native-only
-`moonbit-community/quickcheck_statemachine/async_parallel` package. It provides
-`AsyncStateMachine`, `AsyncStateMachine::from_sync`,
-`run_parallel_commands_async`, `check_parallel_async`, and
-`assert_check_parallel_async`.
-
-`AsyncStateMachine` mirrors `StateMachine`: pure model, generation, reification,
-binding, shrinking, naming, and labelling callbacks keep the same shape.
-`init_system`, `run_command`, and `cleanup` are async. `from_sync` supports
-reuse of an existing synchronous spec. Commands without an async suspension point
-still behave atomically under MoonBit's cooperative async runtime.
-
-`run_parallel_commands_async` executes the `prefix` sequentially, runs `left` and
-`right` as async tasks, records the concrete invocation/response history, and
-searches for a sequential linearization that respects real-time order. Async-only
-failures use `AsyncRunFailure`: a linearizability bug is reported as
-`LinearizationFailed`, branch environment conflicts are reported as
-`BranchEnvironmentMergeFailed`, and replay/config/generation failures wrap the
-existing synchronous `RunFailure` inside `ReplayFailed`.
-
-Async failures keep the original `ParallelCommands` as the canonical
-counterexample. The flattened `Commands` value exists for reports, coverage, and
-compatibility with existing formatting helpers. The first async implementation
-does not shrink parallel failures. `shrinks` and `shrink_rounds` are `0`.
-Manual parallel chunks with more than six branch operations fail before system
-initialization with `LinearizationBudgetExceeded`. This bounds the DFS
-linearization search.
+- [Queue](queue_test.mbt) compares a circular buffer with a FIFO array.
+- [Deque](deque_test.mbt) checks indexing, iterators, views and capacity.
+- [File system](filesystem_test.mbt) tracks open handles and uses labels to
+  check that tests reach error cases.
+- [Water jugs](jug_test.mbt) turns a puzzle solution into a counterexample.

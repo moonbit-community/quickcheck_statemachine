@@ -1,10 +1,6 @@
 ///|
-/// One generated symbolic command, its symbolic response, and fresh variables.
-///
-/// `command` is the action the generator chose. `response` is the mocked
-/// symbolic response used to advance the symbolic model before the real system
-/// has run. `vars` records which variables were introduced by that response so
-/// shrink validation can remap dependencies later.
+/// A generated command and the response predicted by `mock`. The shrinker uses
+/// `vars` to match the variables in this response to their replacements.
 #derive(Eq, Debug)
 pub(all) struct Command[CSym, RSym] {
   command : CSym
@@ -19,12 +15,8 @@ pub extend Command with Eq::{not_equal, equal}
 pub extend Command with Debug::{to_repr}
 
 ///|
-/// A symbolic command program.
-///
-/// This is the stable artifact that can be shrunk, formatted, saved, loaded,
-/// and replayed. It intentionally stores symbolic responses, not concrete
-/// responses, because those are what make the program self-contained before
-/// execution.
+/// A sequence of symbolic commands and predicted responses. Save this sequence
+/// to replay a test with a fresh system.
 #derive(Eq, Debug)
 pub(all) struct Commands[CSym, RSym] {
   commands : Array[Command[CSym, RSym]]
@@ -73,8 +65,7 @@ pub fn[CSym, RSym] Commands::concat(
 }
 
 ///|
-/// Configuration shared by generation, execution, coverage checks, and
-/// shrinking.
+/// Settings for generating, checking and shrinking test cases.
 #derive(Eq, Debug)
 pub(all) struct RunConfig {
   // Base seed. `check` derives case seeds by adding the case index.
@@ -85,18 +76,17 @@ pub(all) struct RunConfig {
   max_commands : Int32
   // Size hint passed to the user generator.
   size : Int32
-  // Number of times generation may retry after a precondition rejects a command.
+  // Maximum number of generator calls per command, including the first attempt.
   max_tries : Int32
   // Whether `check` should minimize a failing generated program.
   shrink : Bool
   // Maximum number of accepted shrink steps.
   max_shrinks : Int32
-  // Maximum number of shrink rounds. Each round starts from the current best
-  // failing program and searches for one smaller failing candidate.
+  // Maximum rounds of searching for a smaller failing program.
   max_shrink_rounds : Int32
-  // Semantic coverage labels that must appear in a successful run.
+  // Labels that each case must cover.
   required_labels : Array[String]
-  // Command families that must appear in a successful run.
+  // Command names that each case must cover.
   required_command_names : Array[String]
 }
 
@@ -107,7 +97,7 @@ pub extend RunConfig with Eq::{not_equal, equal}
 pub extend RunConfig with Debug::{to_repr}
 
 ///|
-/// Conservative defaults suitable for examples and small model tests.
+/// Runs 100 cases of up to 50 commands each, with shrinking enabled.
 pub fn RunConfig::default() -> RunConfig {
   {
     seed: 37,
@@ -133,11 +123,10 @@ pub impl Default for RunConfig with fn default() {
 /// Failures that can occur while generating a symbolic command program.
 #derive(Eq, Debug)
 pub(all) enum GenerationFailure[MSym, CSym, RSym] {
-  // The `RunConfig` cannot be used, for example because a limit is negative.
+  // A configuration value is outside its allowed range.
   InvalidGenerationConfig(String)
-  // The generator kept producing commands rejected by the precondition. This
-  // usually means the model has reached a terminal state that should return
-  // `None`, or the generator is not respecting the current model.
+  // The precondition rejected every attempt at this step. Return `None` from
+  // the generator when the model reaches a terminal state.
   Deadlock(
     step_index~ : Int32,
     model~ : MSym,
@@ -153,15 +142,10 @@ pub extend GenerationFailure with Eq::{not_equal, equal}
 pub extend GenerationFailure with Debug::{to_repr}
 
 ///|
-/// Complete state-machine specification.
-///
-/// This record is the MoonBit counterpart of QSM's `StateMachine`: users supply
-/// the pure model operations, symbolic/reference plumbing, and real semantics;
-/// the library supplies generation, replay, shrinking, and reporting.
-///
-/// The type separates symbolic and concrete model/command/response types:
-/// symbolic callbacks run before the system exists, while concrete callbacks run
-/// against the implementation under test.
+/// Describes how to generate commands and check their effects. Generation and
+/// shrinking use the symbolic model. Replay resolves references and checks the
+/// system against the concrete model. Each stage can use its own model, command
+/// and response types.
 pub struct StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   // Initial model used by generation and shrinking.
   init_symbolic_model : () -> MSym
@@ -169,11 +153,9 @@ pub struct StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   init_concrete_model : () -> MCon
   // Creates the mutable system under test for one replay.
   init_system : () -> S raise
-  // Proposes the next symbolic command from the current symbolic model.
-  // Returning `None` stops generation cleanly.
+  // Proposes a command for the current model. Return `None` to end the program.
   generator : (MSym, Int32, @splitmix.RandomState) -> CSym?
-  // Predicts the symbolic response so generation can advance the model before
-  // execution. This is where commands that create resources allocate `Var`s.
+  // Predicts a response. Allocate a fresh `Var` for each new resource.
   mock : (MSym, CSym, GenSym) -> (RSym, GenSym)
   // Extracts variables introduced by a symbolic response, in positional order.
   response_vars : (RSym) -> Array[Var]
@@ -181,28 +163,26 @@ pub struct StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
   transition_symbolic : (MSym, CSym, RSym) -> MSym
   // Advances the concrete model after executing a concrete command.
   transition_concrete : (MCon, CCon, RCon) -> MCon
-  // Rejects commands that are not valid in the current symbolic model.
+  // Checks whether the symbolic model allows this command.
   precondition : (MSym, CSym) -> Logic
-  // Checks the observed concrete response against the model.
+  // Checks the response against the model from before the command.
   postcondition : (MCon, CCon, RCon) -> Logic
   // Checks model-wide properties after each transition.
   invariant : (MCon) -> Logic
   // Produces smaller versions of one symbolic command.
   shrinker : (MSym, CSym) -> Array[CSym]
-  // Rewrites symbolic variables after earlier commands have been deleted or
-  // rebuilt during shrinking.
+  // Rewrites references after a shrink. Return `None` for a missing dependency.
   remap_command : (CSym, Map[Var, Var]) -> CSym?
   // Turns symbolic references into concrete values using the environment.
   reify_command : (CSym, Environment[V]) -> Result[CCon, EnvError]
   // Executes the concrete command against the mutable system under test.
   run_command : (CCon, S) -> RCon raise
-  // Binds concrete values returned by the real response to variables predicted
-  // by the symbolic response.
+  // Matches variables from the predicted response to actual return values.
   bind_response : (RSym, RCon, Environment[V]) -> Result[
     Environment[V],
     BindError,
   ]
-  // Releases resources after a replay, successful or not.
+  // Releases resources after replay, including on failure.
   cleanup : (MCon, S) -> Unit raise
   // Human-readable command family name used for coverage reports.
   command_name : (CSym) -> String
@@ -211,13 +191,10 @@ pub struct StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S] {
 }
 
 ///|
-/// Builds a `StateMachine` with conservative defaults for optional callbacks.
-///
-/// Required callbacks describe the core state-machine loop: initialize models
-/// and system, generate symbolic commands, mock responses, transition models,
-/// reify commands, run the system, and bind newly produced concrete values.
-/// Optional callbacks default to permissive behavior so small examples can
-/// start with only the essential pieces.
+/// Builds a state machine. By default all conditions pass, commands keep their
+/// original references and share the name "command", and cleanup does nothing.
+/// Supply `response_vars` and `remap_command` to track dependencies during
+/// shrinking.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] StateMachine::new(
   init_symbolic_model~ : () -> MSym,
   init_concrete_model~ : () -> MCon,
@@ -268,8 +245,7 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] StateMachine::new(
 }
 
 ///|
-// Validates limits before generation or replay starts. Replay uses the same
-// config because coverage checks and shrinking limits are part of the run too.
+// Generation and replay share these limits.
 fn validate_generation_config(config : RunConfig) -> String? {
   if config.cases < 0 {
     Some("cases must be non-negative")
@@ -289,20 +265,19 @@ fn validate_generation_config(config : RunConfig) -> String? {
 }
 
 ///|
-// Internal result of asking the generator for one valid symbolic command.
+// Outcome of selecting a command for one step.
 priv enum Selection[CSym] {
   // The generator explicitly stopped this program.
   Stop
   // A command satisfied the precondition.
   Selected(CSym)
-  // The retry budget was exhausted by rejected commands. The final
-  // precondition is retained for diagnostics.
+  // Keep the last rejected condition to explain the deadlock.
   Exhausted(Logic?)
 }
 
 ///|
-// Calls the user generator until it either stops, produces a command accepted by
-// the precondition, or exhausts `max_tries`.
+// Try up to `max_tries` proposals. A generator result of `None` ends the
+// program immediately.
 fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] select_symbolic_command(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   model : MSym,
@@ -328,12 +303,9 @@ fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] select_symbolic_command(
 }
 
 ///|
-/// Generates one symbolic command program using an explicit seed.
-///
-/// Generation follows the QSM symbolic loop: select a precondition-valid
-/// command, ask `mock` for the symbolic response, record response variables,
-/// advance the symbolic model, and repeat until `max_commands` or generator
-/// termination.
+/// Generates up to `max_commands` commands from the supplied seed. Each
+/// accepted command advances the model using its predicted response. Returns
+/// `Deadlock` if the precondition rejects every attempt at a step.
 pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] generate_commands_with_seed(
   spec : StateMachine[MSym, MCon, CSym, CCon, RSym, RCon, V, S],
   config~ : RunConfig = RunConfig::default(),
@@ -360,9 +332,8 @@ pub fn[MSym, MCon, CSym, CCon, RSym, RCon, V, S] generate_commands_with_seed(
               Deadlock(step_index~, model~, commands~, last_precondition~),
             )
           Selected(symbolic_command) => {
-            // The mocked response is part of the generated program. It gives
-            // later symbolic commands stable variables to mention and keeps the
-            // symbolic model in lockstep with the command prefix.
+            // Later commands can refer to variables introduced by this
+            // response.
             let (symbolic_response, next_gen_sym) = (spec.mock)(
               model, symbolic_command, gen_sym,
             )
